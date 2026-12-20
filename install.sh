@@ -17,7 +17,7 @@
 set -Eeuo pipefail
 
 REPO_SLUG="${RICE_REPO:-VulgoM3/rice}"
-RICE_VERSION="${RICE_VERSION:-v0.1.0}"
+RICE_VERSION="${RICE_VERSION:-v0.2.0}"
 RICE_BRANCH="${RICE_BRANCH:-main}"
 
 # ---------------------------------------------------------------------------

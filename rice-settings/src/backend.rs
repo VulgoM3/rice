@@ -154,6 +154,85 @@ pub fn gather_versions() -> Versions {
 }
 
 // ---------------------------------------------------------------------------
+// Monitores (hyprctl monitors -j)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveMonitor {
+    pub name: String,
+    pub description: String,
+    pub width: u32,
+    pub height: u32,
+    pub refresh: f64,
+    pub scale: f64,
+    pub disabled: bool,
+    /// Modos suportados sem o sufixo `Hz` (ex.: `1920x1080@74.97`), sem duplicatas.
+    pub modes: Vec<String>,
+}
+
+pub fn parse_monitors_json(json: &str) -> Result<Vec<LiveMonitor>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|_| "resposta inválida do hyprctl monitors".to_string())?;
+    let arr = value
+        .as_array()
+        .ok_or_else(|| "resposta inválida do hyprctl monitors".to_string())?;
+    let mut out = Vec::new();
+    for item in arr {
+        let Some(name) = item.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let width = item.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        let height = item.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        let refresh = item.get("refreshRate").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let scale = item.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0);
+        let disabled = item.get("disabled").and_then(|v| v.as_bool()).unwrap_or(false);
+        let description = item
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut modes: Vec<String> = Vec::new();
+        if let Some(list) = item.get("availableModes").and_then(|v| v.as_array()) {
+            for m in list {
+                let Some(raw) = m.as_str() else {
+                    continue;
+                };
+                let mode = raw.trim().strip_suffix("Hz").unwrap_or(raw.trim()).trim();
+                if !mode.is_empty() && !modes.iter().any(|x| x == mode) {
+                    modes.push(mode.to_string());
+                }
+            }
+        }
+        out.push(LiveMonitor {
+            name: name.to_string(),
+            description,
+            width,
+            height,
+            refresh,
+            scale,
+            disabled,
+            modes,
+        });
+    }
+    Ok(out)
+}
+
+pub fn scan_monitors() -> Result<Vec<LiveMonitor>, String> {
+    let out = Command::new("hyprctl")
+        .args(["monitors", "-j"])
+        .output()
+        .map_err(|e| format!("hyprctl não encontrado: {}", e))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(concise_failure(&err, "", "hyprctl monitors falhou".into()));
+    }
+    parse_monitors_json(&String::from_utf8_lossy(&out.stdout))
+}
+
+// ---------------------------------------------------------------------------
 // Worker de comandos (tema, reloads, abrir pastas)
 // ---------------------------------------------------------------------------
 
@@ -604,5 +683,53 @@ pub fn format_size(bytes: u64) -> String {
         format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     } else {
         format!("{} KB", (bytes / 1024).max(1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_monitors_json_and_dedupes_modes() {
+        let json = r#"[
+            {
+                "name": "HDMI-A-1",
+                "description": "IPS Inc. HDMI",
+                "width": 1920,
+                "height": 1080,
+                "refreshRate": 74.973,
+                "scale": 1.0,
+                "disabled": false,
+                "availableModes": [
+                    "1920x1080@60.00Hz",
+                    "1920x1080@74.97Hz",
+                    "1920x1080@60.00Hz",
+                    "1280x720@60.00Hz"
+                ]
+            },
+            { "name": "", "width": 0 },
+            {
+                "name": "DP-1",
+                "width": 2560,
+                "height": 1440,
+                "refreshRate": 165.0,
+                "scale": 1.5,
+                "disabled": true,
+                "availableModes": ["2560x1440@165.00Hz"]
+            }
+        ]"#;
+        let list = parse_monitors_json(json).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].name, "HDMI-A-1");
+        assert_eq!(list[0].width, 1920);
+        assert_eq!(list[0].height, 1080);
+        assert!((list[0].refresh - 74.973).abs() < 1e-6);
+        assert_eq!(list[0].modes, vec!["1920x1080@60.00", "1920x1080@74.97", "1280x720@60.00"]);
+        assert_eq!(list[1].name, "DP-1");
+        assert_eq!(list[1].scale, 1.5);
+        assert!(list[1].disabled);
+        assert!(parse_monitors_json("não é json").is_err());
+        assert!(parse_monitors_json("{}").is_err());
     }
 }

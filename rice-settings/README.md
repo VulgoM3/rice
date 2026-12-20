@@ -52,15 +52,24 @@ Nerd Font do sistema.
   Escrita atômica (debounce 450 ms, preserva comentários e o resto do arquivo),
   auto-reload do Quickshell após ~260 ms (com retry caso o shell ainda esteja
   ocupado com a recarga anterior) e botão **Aplicar agora**.
+- **Monitores e resolução (`monitors.lua`)** — na página **Hyprland** o app
+  consulta `hyprctl monitors -j`, lista os monitores ativos com a resolução em
+  uso e oferece um seletor com os modos suportados (`availableModes`),
+  `preferred`, `highres` e `highrr`. A troca é gravada na regra do monitor em
+  `~/.config/hypr/config/monitors.lua` (preservando comentários e as demais
+  regras; com vários monitores cria uma regra específica para o output),
+  validada com `luac -p` e aplicada na hora via `hyprctl reload` + conferência
+  de `hyprctl configerrors`. O card também avisa quando o modo ativo difere do
+  configurado e tem botão para atualizar a detecção.
 - **Hyprland (`theme.lua` / `general.lua`)** — perfis `max`/`balanced`/`eye_candy`,
   geometria (gaps, borda, arredondamento, rounding_power) e teclado/mouse
   (layout, variante, opções, sensibilidade). Valida antes de gravar; se o Lua
   ficar inválido, recarrega os valores do disco e mostra o erro. Auto-reload do
   Hyprland após ~320 ms + botão **Aplicar agora**.
 - **Sincronização externa** — alterações feitas por fora em `Config.js`,
-  `theme.lua`, `general.lua`, `binds.lua`, `programs.lua`, `Theme.js` ou
-  `theme.env` são detectadas por mtime (~900 ms) e refletidas na interface
-  aberta.
+  `theme.lua`, `general.lua`, `monitors.lua`, `binds.lua`, `programs.lua`,
+  `Theme.js` ou `theme.env` são detectadas por mtime (~900 ms) e refletidas na
+  interface aberta.
 - **Sistema** — versões de Hyprland/Quickshell/matugen, status dos serviços,
   atalhos para abrir os arquivos/pastas de configuração, limpeza de cache e
   ações de manutenção.
@@ -146,6 +155,7 @@ crate `image`.
 | `~/.config/quickshell/rice/Theme.js` | Paleta gerada pelo matugen (somente leitura) |
 | `~/.config/hypr/config/theme.lua` | Perfil/geometria (editado) |
 | `~/.config/hypr/config/general.lua` | Input: layout/teclado/sensibilidade (editado) |
+| `~/.config/hypr/config/monitors.lua` | Monitores: resolução/taxa de atualização (editado; modo ativo lido via `hyprctl monitors -j`) |
 | `~/.config/hypr/config/binds.lua` | Atalhos de teclado (editado pela página Atalhos) |
 | `~/.config/hypr/config/programs.lua` | Programas usados pelos atalhos (lido para descrever ações) |
 | `~/.local/bin/rice/theme` | Aplica wallpaper/modo/esquema (chamado pelo backend) |
@@ -173,8 +183,8 @@ src/
   lib.rs            exporta os módulos
   app.rs            estado do app, CLI, tema/estilos, backend, atalhos, online, screenshot
   theme.rs          estado do tema, leitura de Theme.js e paleta Material
-  config.rs         parse/escrita pontual de Config.js, theme.lua, general.lua, binds.lua e pastas
-  backend.rs        worker de comandos (tema, reloads, abrir), miniaturas e scan
+  config.rs         parse/escrita pontual de Config.js, theme.lua, general.lua, monitors.lua, binds.lua e pastas
+  backend.rs        worker de comandos (tema, reloads, abrir), monitores (hyprctl), miniaturas e scan
   online.rs         busca/download online (Wallhaven/Openverse via curl), thumbs e workers
   widgets.rs        componentes visuais (cards, segmented, toggles, sliders, inputs…)
   pages/
@@ -185,7 +195,7 @@ src/
     wallpaper_online.rs  busca, filtros, grade de resultados e paginação online
     shortcuts.rs    página de atalhos de teclado (binds.lua)
     shell.rs        edição de Config.js
-    hyprland.rs     perfis, geometria e teclado/mouse (theme.lua/general.lua)
+    hyprland.rs     monitores/resolução (monitors.lua), perfis, geometria e teclado/mouse
     system.rs       versões, arquivos de configuração e manutenção
   bin/
     rice-settings.rs

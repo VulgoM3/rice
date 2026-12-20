@@ -90,7 +90,7 @@ impl Page {
             Page::Shortcuts => "Altere, adicione ou remova atalhos do Hyprland (binds.lua).",
             Page::Shell => "Aparência e comportamento do Quickshell (Config.js).",
             Page::Hyprland => {
-                "Perfil de performance, geometria das janelas e entrada (theme.lua e general.lua)."
+                "Resolução dos monitores, perfil de performance, geometria das janelas e entrada."
             }
             Page::System => "Versões, arquivos de configuração e ações de manutenção.",
         }
@@ -609,8 +609,16 @@ pub struct App {
     pub auto_reload_hypr: bool,
     hypr_apply_at: Option<Instant>,
     hypr_manual_pending: bool,
+    hypr_success_msg: Option<String>,
     pub hypr_reloading: bool,
     pub hypr_saved_at: Option<Instant>,
+
+    // --- monitores (monitors.lua + hyprctl) ---
+    pub monitors: Vec<backend::LiveMonitor>,
+    pub monitors_error: Option<String>,
+    pub monitor_rules: Vec<config::MonitorRule>,
+    monitors_lua_rec: Option<SystemTime>,
+    last_monitor_poll: Instant,
 
     // --- atalhos (binds.lua + programs.lua) ---
     pub programs: HashMap<String, String>,
@@ -673,6 +681,12 @@ impl App {
 
         let theme_lua = parse_theme_lua(&read_opt(&paths.theme_lua).unwrap_or_default());
         let general_lua = parse_general_lua(&read_opt(&paths.general_lua).unwrap_or_default());
+        let monitor_rules =
+            config::parse_monitors_lua(&read_opt(&paths.monitors_lua).unwrap_or_default());
+        let (monitors, monitors_error) = match backend::scan_monitors() {
+            Ok(list) => (list, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
         let shell = parse_config_js(&read_opt(&paths.config_js).unwrap_or_default());
         let folders = load_wallpaper_folders(&paths.folders_file, &paths.home);
         let programs = parse_programs_lua(&read_opt(&paths.programs_lua).unwrap_or_default());
@@ -709,8 +723,14 @@ impl App {
             auto_reload_hypr: true,
             hypr_apply_at: None,
             hypr_manual_pending: false,
+            hypr_success_msg: None,
             hypr_reloading: false,
             hypr_saved_at: None,
+            monitors,
+            monitors_error,
+            monitor_rules,
+            monitors_lua_rec: mtime(&paths.monitors_lua),
+            last_monitor_poll: now,
             programs_rec: mtime(&paths.programs_lua),
             binds_rec: mtime(&paths.binds_lua),
             programs,
@@ -1076,6 +1096,7 @@ impl App {
             self.commit_hypr();
         }
         self.hypr_apply_at = None;
+        self.hypr_success_msg = None;
         self.send_hypr_reload(true);
     }
 
@@ -1091,6 +1112,56 @@ impl App {
         self.hypr_saved_at
             .map(|t| t.elapsed() < Duration::from_millis(2600))
             .unwrap_or(false)
+    }
+
+    // -----------------------------------------------------------------------
+    // Monitores (monitors.lua + hyprctl)
+    // -----------------------------------------------------------------------
+
+    fn reload_monitor_rules_from_disk(&mut self) {
+        self.monitor_rules =
+            config::parse_monitors_lua(&read_opt(&self.paths.monitors_lua).unwrap_or_default());
+        self.monitors_lua_rec = mtime(&self.paths.monitors_lua);
+    }
+
+    /// Consulta `hyprctl monitors -j` e relê `monitors.lua`.
+    pub fn refresh_monitors(&mut self) {
+        self.last_monitor_poll = Instant::now();
+        match backend::scan_monitors() {
+            Ok(list) => {
+                self.monitors = list;
+                self.monitors_error = None;
+            }
+            Err(e) => {
+                self.monitors.clear();
+                self.monitors_error = Some(e);
+            }
+        }
+        self.reload_monitor_rules_from_disk();
+    }
+
+    /// Modo configurado em `monitors.lua` para o monitor (regra específica ou fallback).
+    pub fn monitor_mode_for(&self, monitor: &str) -> String {
+        config::monitor_rule_mode(&self.monitor_rules, monitor)
+            .unwrap_or("preferred")
+            .to_string()
+    }
+
+    /// Altera a resolução/taxa do monitor em `monitors.lua` e recarrega o Hyprland.
+    pub fn set_monitor_mode(&mut self, monitor: &str, mode: &str) -> Result<(), String> {
+        let text = read_opt(&self.paths.monitors_lua)
+            .ok_or_else(|| "monitors.lua não encontrado".to_string())?;
+        let use_generic = self.monitors.len() <= 1;
+        let new_text = config::set_monitor_mode(&text, monitor, mode, use_generic)?;
+        validate_lua_syntax(&new_text).map_err(|e| format!("sintaxe Lua inválida: {}", e))?;
+        atomic_write(&self.paths.monitors_lua, &new_text)
+            .map_err(|e| format!("falha ao escrever monitors.lua: {}", e))?;
+        self.monitor_rules = config::parse_monitors_lua(&new_text);
+        self.monitors_lua_rec = mtime(&self.paths.monitors_lua);
+        self.hypr_saved_at = Some(Instant::now());
+        self.hypr_success_msg = Some(format!("Resolução de {} aplicada", monitor));
+        self.send_hypr_reload(true);
+        Ok(())
     }
 
     // -----------------------------------------------------------------------
@@ -1693,6 +1764,14 @@ impl App {
             self.editing_bind = None;
             self.confirm_remove = None;
         }
+        if mtime(&self.paths.monitors_lua) != self.monitors_lua_rec {
+            self.reload_monitor_rules_from_disk();
+        }
+        if self.page == Page::Hyprland
+            && self.last_monitor_poll.elapsed() >= Duration::from_millis(3000)
+        {
+            self.refresh_monitors();
+        }
     }
 
     fn handle_backend_event(&mut self, ev: BackendEvent) {
@@ -1735,10 +1814,14 @@ impl App {
             BackendEvent::HyprReloaded { ok, detail } => {
                 self.hypr_reloading = false;
                 if ok {
-                    if self.hypr_manual_pending {
+                    if let Some(msg) = self.hypr_success_msg.take() {
+                        self.success(msg);
+                    } else if self.hypr_manual_pending {
                         self.success("Hyprland recarregado");
                     }
+                    self.refresh_monitors();
                 } else {
+                    self.hypr_success_msg = None;
                     self.error(format!("Hyprland: {}", detail));
                 }
                 self.hypr_manual_pending = false;
@@ -1888,6 +1971,9 @@ impl App {
         }
         if let Some(page) = go_to {
             self.page = page;
+            if page == Page::Hyprland {
+                self.refresh_monitors();
+            }
         }
 
         // Rodapé ancorado embaixo

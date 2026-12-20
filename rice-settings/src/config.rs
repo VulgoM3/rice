@@ -15,6 +15,7 @@ pub struct Paths {
     pub hypr_config_dir: PathBuf,
     pub theme_lua: PathBuf,
     pub general_lua: PathBuf,
+    pub monitors_lua: PathBuf,
     pub binds_lua: PathBuf,
     pub programs_lua: PathBuf,
     pub colors_lua: PathBuf,
@@ -50,6 +51,7 @@ impl Paths {
         Self {
             theme_lua: hypr_config_dir.join("theme.lua"),
             general_lua: hypr_config_dir.join("general.lua"),
+            monitors_lua: hypr_config_dir.join("monitors.lua"),
             binds_lua: hypr_config_dir.join("binds.lua"),
             programs_lua: hypr_config_dir.join("programs.lua"),
             colors_lua: hypr_config_dir.join("colors.lua"),
@@ -618,6 +620,507 @@ pub fn set_general_lua(text: &str, vals: &GeneralLuaValues) -> Result<String, St
     if found.len() != GENERAL_KEYS.len() {
         return Err("general.lua: bloco input incompleto (kb_layout/kb_variant/kb_options/sensitivity)".to_string());
     }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// monitors.lua (Hyprland: monitores e resolução)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MonitorRule {
+    /// Nome do output (`HDMI-A-1`, `DP-1`…) ou vazio para a regra fallback.
+    pub output: String,
+    pub mode: String,
+    pub position: String,
+    pub scale: String,
+    /// Índice (0-based) da primeira e da última linha do bloco `hl.monitor({...})`.
+    pub start_line: usize,
+    pub end_line: usize,
+}
+
+struct LuaField {
+    value: String,
+    start: usize,
+    end: usize,
+}
+
+struct MonitorCall {
+    start: usize,
+    end: usize,
+    start_line: usize,
+    end_line: usize,
+    fields: HashMap<String, LuaField>,
+}
+
+fn skip_lua_comment(text: &str, mut i: usize) -> usize {
+    let bytes = text.as_bytes();
+    i += 2;
+    if bytes.get(i) == Some(&b'[') && bytes.get(i + 1) == Some(&b'[') {
+        return match text[i + 2..].find("]]") {
+            Some(rel) => i + 2 + rel + 2,
+            None => text.len(),
+        };
+    }
+    while i < bytes.len() && bytes[i] != b'\n' {
+        i += 1;
+    }
+    i
+}
+
+fn skip_lua_string(text: &str, mut i: usize) -> usize {
+    let bytes = text.as_bytes();
+    let quote = bytes[i];
+    i += 1;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'\\' {
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if c == quote {
+            return i + 1;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn line_of_offset(text: &str, offset: usize) -> usize {
+    text[..offset.min(text.len())]
+        .bytes()
+        .filter(|b| *b == b'\n')
+        .count()
+}
+
+fn find_matching_paren(text: &str, open_pos: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut i = open_pos;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            i = skip_lua_comment(text, i);
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            i = skip_lua_string(text, i);
+            continue;
+        }
+        if b == b'(' {
+            depth += 1;
+        } else if b == b')' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i + 1);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_ws_bytes(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+/// Extrai os campos de nível 1 da tabela passada a `hl.monitor({...})`.
+fn parse_monitor_fields(text: &str, start: usize, end: usize) -> HashMap<String, LuaField> {
+    let bytes = text.as_bytes();
+    let mut fields = HashMap::new();
+    let mut i = start;
+    let mut opened = false;
+    while i < end {
+        let b = bytes[i];
+        if b == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            i = skip_lua_comment(text, i);
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            i = skip_lua_string(text, i);
+            continue;
+        }
+        if b == b'{' {
+            opened = true;
+            i += 1;
+            break;
+        }
+        i += 1;
+    }
+    if !opened {
+        return fields;
+    }
+
+    let mut depth = 1i32;
+    while i < end {
+        let b = bytes[i];
+        if b == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            i = skip_lua_comment(text, i);
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            i = skip_lua_string(text, i);
+            continue;
+        }
+        if b == b'{' {
+            depth += 1;
+            i += 1;
+            continue;
+        }
+        if b == b'}' {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+            i += 1;
+            continue;
+        }
+        if depth == 1 && (b.is_ascii_alphabetic() || b == b'_') {
+            let key_start = i;
+            let mut j = i + 1;
+            while j < end && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                j += 1;
+            }
+            let key = &text[key_start..j];
+            let mut k = skip_ws_bytes(bytes, j);
+            let is_assign = k < end
+                && bytes[k] == b'='
+                && bytes.get(k + 1).copied() != Some(b'=');
+            if !is_assign {
+                i = j;
+                continue;
+            }
+            k = skip_ws_bytes(bytes, k + 1);
+            if k >= end {
+                break;
+            }
+            let vb = bytes[k];
+            if vb == b'"' || vb == b'\'' {
+                let s_end = skip_lua_string(text, k).min(end);
+                let raw = &text[k..s_end];
+                let value = parse_lua_string_literal(raw).unwrap_or_default();
+                fields.insert(
+                    key.to_string(),
+                    LuaField {
+                        value,
+                        start: k,
+                        end: s_end,
+                    },
+                );
+                i = s_end;
+                continue;
+            }
+            if vb == b'{' {
+                // Tabela aninhada (ex.: reserved_area): ignora o valor inteiro.
+                let mut d = 1i32;
+                let mut m = k + 1;
+                while m < end && d > 0 {
+                    match bytes[m] {
+                        b'{' => d += 1,
+                        b'}' => d -= 1,
+                        b'"' | b'\'' => {
+                            m = skip_lua_string(text, m).min(end);
+                            continue;
+                        }
+                        b'-' if bytes.get(m + 1) == Some(&b'-') => {
+                            m = skip_lua_comment(text, m);
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    m += 1;
+                }
+                i = m;
+                continue;
+            }
+            let vstart = k;
+            let mut m = k;
+            while m < end
+                && bytes[m] != b','
+                && bytes[m] != b'}'
+                && bytes[m] != b'\n'
+                && bytes[m] != b'\r'
+            {
+                m += 1;
+            }
+            let raw = text[vstart..m].trim();
+            let vend = vstart + text[vstart..m].trim_end().len();
+            fields.insert(
+                key.to_string(),
+                LuaField {
+                    value: raw.to_string(),
+                    start: vstart,
+                    end: vend,
+                },
+            );
+            i = m;
+            continue;
+        }
+        i += 1;
+    }
+    fields
+}
+
+fn parse_monitor_calls(text: &str) -> Vec<MonitorCall> {
+    let bytes = text.as_bytes();
+    let mut calls = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            i = skip_lua_comment(text, i);
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            i = skip_lua_string(text, i);
+            continue;
+        }
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let ident_start = i;
+            let mut j = i + 1;
+            while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                j += 1;
+            }
+            if &text[ident_start..j] == "hl" {
+                let mut k = skip_ws_bytes(bytes, j);
+                if bytes.get(k) == Some(&b'.') {
+                    k = skip_ws_bytes(bytes, k + 1);
+                    if text[k..].starts_with("monitor") {
+                        let after = k + "monitor".len();
+                        let boundary = after >= bytes.len()
+                            || !(bytes[after].is_ascii_alphanumeric() || bytes[after] == b'_');
+                        if boundary {
+                            let p = skip_ws_bytes(bytes, after);
+                            if bytes.get(p) == Some(&b'(') {
+                                if let Some(end) = find_matching_paren(text, p) {
+                                    let fields = parse_monitor_fields(text, ident_start, end);
+                                    calls.push(MonitorCall {
+                                        start: ident_start,
+                                        end,
+                                        start_line: line_of_offset(text, ident_start),
+                                        end_line: line_of_offset(text, end.saturating_sub(1)),
+                                        fields,
+                                    });
+                                    i = end;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i = j;
+            continue;
+        }
+        i += text[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+    }
+    calls
+}
+
+pub fn parse_monitors_lua(text: &str) -> Vec<MonitorRule> {
+    parse_monitor_calls(text)
+        .into_iter()
+        .map(|c| MonitorRule {
+            output: c
+                .fields
+                .get("output")
+                .map(|f| f.value.clone())
+                .unwrap_or_default(),
+            mode: c
+                .fields
+                .get("mode")
+                .map(|f| f.value.clone())
+                .unwrap_or_else(|| "preferred".to_string()),
+            position: c
+                .fields
+                .get("position")
+                .map(|f| f.value.clone())
+                .unwrap_or_else(|| "auto".to_string()),
+            scale: c
+                .fields
+                .get("scale")
+                .map(|f| f.value.clone())
+                .unwrap_or_else(|| "auto".to_string()),
+            start_line: c.start_line,
+            end_line: c.end_line,
+        })
+        .collect()
+}
+
+/// Modo configurado para `monitor`: regra específica do output ou, se não houver, a regra fallback (`output = ""`).
+pub fn monitor_rule_mode<'a>(rules: &'a [MonitorRule], monitor: &str) -> Option<&'a str> {
+    rules
+        .iter()
+        .find(|r| r.output == monitor)
+        .or_else(|| rules.iter().find(|r| r.output.is_empty()))
+        .map(|r| r.mode.as_str())
+}
+
+fn validate_monitor_mode(mode: &str) -> Result<(), String> {
+    if mode.is_empty() || mode.len() > 200 {
+        return Err("modo de vídeo inválido".to_string());
+    }
+    if mode
+        .chars()
+        .any(|c| c.is_control() || c == '"' || c == '\'' || c == '\\')
+    {
+        return Err(format!("modo de vídeo inválido: '{}'", mode));
+    }
+    Ok(())
+}
+
+fn find_monitor_table_close(text: &str, call_start: usize, call_end: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut i = call_start;
+    let mut opened = false;
+    while i < call_end {
+        let b = bytes[i];
+        if b == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            i = skip_lua_comment(text, i);
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            i = skip_lua_string(text, i);
+            continue;
+        }
+        if b == b'{' {
+            opened = true;
+            break;
+        }
+        i += 1;
+    }
+    if !opened {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut j = i;
+    while j < call_end {
+        let b = bytes[j];
+        if b == b'-' && bytes.get(j + 1) == Some(&b'-') {
+            j = skip_lua_comment(text, j);
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            j = skip_lua_string(text, j);
+            continue;
+        }
+        if b == b'{' {
+            depth += 1;
+        } else if b == b'}' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(j);
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+/// Insere um campo `key = literal` na tabela de um `hl.monitor({...})` existente.
+fn insert_monitor_field(
+    text: &str,
+    call_start: usize,
+    call_end: usize,
+    key: &str,
+    literal: &str,
+) -> Result<String, String> {
+    let close = find_monitor_table_close(text, call_start, call_end)
+        .ok_or_else(|| "hl.monitor sem tabela de fechamento".to_string())?;
+    let line_start = text[..close].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let before_brace = &text[line_start..close];
+    let prev_non_ws = text[..close]
+        .char_indices()
+        .rev()
+        .find(|(pos, c)| !c.is_whitespace() && *pos >= call_start);
+    if before_brace.trim().is_empty() && line_start > call_start {
+        let indent = &text[line_start..close];
+        let mut out = text.to_string();
+        let mut insert_at = line_start;
+        if let Some((pos, c)) = prev_non_ws {
+            if c != ',' && c != '{' {
+                let after = pos + c.len_utf8();
+                out.insert(after, ',');
+                insert_at += 1;
+            }
+        }
+        // mantém a indentação externa do bloco + 4 espaços
+        let new_line = format!("{}    {} = {},\n", indent, key, literal);
+        out.insert_str(insert_at, &new_line);
+        Ok(out)
+    } else {
+        let needs_comma = !matches!(
+            prev_non_ws.map(|(_, c)| c),
+            Some(',') | Some('{') | None
+        );
+        let insert = if needs_comma {
+            format!(", {} = {}", key, literal)
+        } else {
+            format!(" {} = {},", key, literal)
+        };
+        let mut out = text.to_string();
+        out.insert_str(close, &insert);
+        Ok(out)
+    }
+}
+
+/// Atualiza o `mode` do monitor em `monitors.lua`.
+///
+/// - Se já existe uma regra com `output = monitor`, atualiza essa regra.
+/// - Senão, quando `use_generic` é verdadeiro (config de um monitor só), atualiza a
+///   regra fallback `output = ""`.
+/// - Caso contrário (vários monitores), adiciona uma regra específica para o monitor.
+pub fn set_monitor_mode(
+    text: &str,
+    monitor: &str,
+    mode: &str,
+    use_generic: bool,
+) -> Result<String, String> {
+    let monitor = monitor.trim();
+    let mode = mode.trim();
+    if monitor.is_empty() {
+        return Err("monitor inválido".to_string());
+    }
+    validate_monitor_mode(mode)?;
+    let calls = parse_monitor_calls(text);
+    let output_of = |c: &MonitorCall| -> String {
+        c.fields
+            .get("output")
+            .map(|f| f.value.clone())
+            .unwrap_or_default()
+    };
+    let exact = calls.iter().position(|c| output_of(c) == monitor);
+    let generic = || calls.iter().position(|c| output_of(c).is_empty());
+    let target = exact.or_else(|| if use_generic { generic() } else { None });
+
+    let literal = format!("\"{}\"", escape_lua_string(mode));
+    if let Some(idx) = target {
+        let call = &calls[idx];
+        if let Some(field) = call.fields.get("mode") {
+            let mut out = String::with_capacity(text.len() + literal.len());
+            out.push_str(&text[..field.start]);
+            out.push_str(&literal);
+            out.push_str(&text[field.end..]);
+            return Ok(out);
+        }
+        return insert_monitor_field(text, call.start, call.end, "mode", &literal);
+    }
+
+    let mut out = text.to_string();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !out.is_empty() && !out.ends_with("\n\n") {
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "hl.monitor({{\n    output   = \"{}\",\n    mode     = \"{}\",\n    position = \"auto\",\n    scale    = 1,\n}})\n",
+        escape_lua_string(monitor),
+        escape_lua_string(mode)
+    ));
     Ok(out)
 }
 
@@ -1605,6 +2108,89 @@ hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_
         assert_eq!(format_number(0.94), "0.94");
         assert_eq!(format_number(5.0), "5");
         assert_eq!(format_number(0.0500), "0.05");
+    }
+
+    const MONITORS_LUA: &str = r#"-- Monitor principal.
+-- O nome real (HDMI-A-1) é preenchido pelo Hyprland com output = "".
+hl.monitor({
+    output   = "",
+    mode     = "1920x1080@74.97",
+    position = "auto",
+    scale    = 1,
+})
+"#;
+
+    #[test]
+    fn parses_and_edits_monitors_lua() {
+        let rules = parse_monitors_lua(MONITORS_LUA);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].output, "");
+        assert_eq!(rules[0].mode, "1920x1080@74.97");
+        assert_eq!(rules[0].position, "auto");
+        assert_eq!(rules[0].scale, "1");
+        assert_eq!((rules[0].start_line, rules[0].end_line), (2, 7));
+
+        let edited = set_monitor_mode(MONITORS_LUA, "HDMI-A-1", "2560x1440@144", true).unwrap();
+        assert!(edited.contains("mode     = \"2560x1440@144\""));
+        assert!(edited.contains("output   = \"\""));
+        assert!(edited.contains("-- Monitor principal."));
+        assert_eq!(parse_monitors_lua(&edited)[0].mode, "2560x1440@144");
+        assert_eq!(monitor_rule_mode(&parse_monitors_lua(&edited), "HDMI-A-1"), Some("2560x1440@144"));
+
+        // Regra específica tem prioridade sobre a regra fallback.
+        let specific = r#"-- dois monitores
+hl.monitor({
+    output   = "HDMI-A-1",
+    mode     = "1920x1080@74.97",
+    position = "0x0",
+    scale    = 1,
+})
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+"#;
+        let rules = parse_monitors_lua(specific);
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].mode, "1920x1080@74.97");
+        assert_eq!(rules[1].output, "");
+        let edited = set_monitor_mode(specific, "HDMI-A-1", "1280x720@60", true).unwrap();
+        assert!(edited.contains("mode     = \"1280x720@60\""));
+        assert!(edited.contains("hl.monitor({ output = \"\", mode = \"preferred\""));
+        assert_eq!(parse_monitors_lua(&edited)[0].mode, "1280x720@60");
+        assert_eq!(parse_monitors_lua(&edited)[1].mode, "preferred");
+
+        // Vários monitores e só a regra fallback: adiciona regra específica.
+        let added = set_monitor_mode(MONITORS_LUA, "DP-1", "2560x1440@165", false).unwrap();
+        assert_eq!(added.matches("hl.monitor(").count(), 2);
+        assert!(added.contains("output   = \"DP-1\""));
+        assert!(added.contains("mode     = \"2560x1440@165\""));
+        let rules = parse_monitors_lua(&added);
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[1].output, "DP-1");
+        assert_eq!(rules[1].mode, "2560x1440@165");
+        assert_eq!(monitor_rule_mode(&rules, "DP-1"), Some("2560x1440@165"));
+        assert_eq!(monitor_rule_mode(&rules, "eDP-1"), Some("1920x1080@74.97"));
+        assert_eq!(monitor_rule_mode(&rules, "HDMI-A-1"), Some("1920x1080@74.97"));
+
+        // Bloco sem o campo mode (modo padrão = preferred) recebe o campo.
+        let no_mode = "hl.monitor({\n    output = \"DP-2\",\n    position = \"auto\",\n})\n";
+        assert_eq!(parse_monitors_lua(no_mode)[0].mode, "preferred");
+        let with_mode = set_monitor_mode(no_mode, "DP-2", "preferred", true).unwrap();
+        assert_eq!(parse_monitors_lua(&with_mode)[0].mode, "preferred");
+        let with_mode = set_monitor_mode(no_mode, "DP-2", "3840x2160@60", true).unwrap();
+        assert!(with_mode.contains("    mode = \"3840x2160@60\",\n"));
+        assert_eq!(parse_monitors_lua(&with_mode)[0].mode, "3840x2160@60");
+        assert_eq!(parse_monitors_lua(&with_mode)[0].position, "auto");
+
+        // Bloco em uma linha só sem mode.
+        let inline = "hl.monitor({ output = \"DP-3\", scale = 1 })\n";
+        let inline2 = set_monitor_mode(inline, "DP-3", "highrr", true).unwrap();
+        assert_eq!(parse_monitors_lua(&inline2)[0].mode, "highrr");
+        assert_eq!(parse_monitors_lua(&inline2)[0].scale, "1");
+
+        // Campos inválidos / maliciosos.
+        assert!(set_monitor_mode(MONITORS_LUA, "HDMI-A-1", "1920x1080@60\"", true).is_err());
+        assert!(set_monitor_mode(MONITORS_LUA, "HDMI-A-1", "1920x1080@60\n)", true).is_err());
+        assert!(set_monitor_mode(MONITORS_LUA, "", "preferred", true).is_err());
+        assert!(set_monitor_mode("", "HDMI-A-1", "preferred", true).is_ok());
     }
 
 }

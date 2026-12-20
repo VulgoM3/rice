@@ -25,7 +25,8 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   (toasts + central), launcher fuzzy, histórico de clipboard, OSD de volume e
   menu de energia.
 - **Rice Settings** (`rice-settings`) — gerenciador completo: Início, Aparência,
-  Wallpaper, **Atalhos**, Barra & Shell, Hyprland e Sistema.
+  Wallpaper, **Atalhos**, Barra & Shell, Hyprland (incluindo **resolução dos
+  monitores**) e Sistema.
 - **Rice Wallpapers** (`rice-wallpaper`) — app dedicado de wallpapers (locais e
   online), abre direto na página Wallpaper.
 - **Wallpapers online** — aba **Baixar da internet**: busca por termo no
@@ -35,6 +36,12 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   `~/.config/hypr/config/binds.lua`, permite alterar a combinação (capturando as
   teclas ou digitando), adicionar e remover atalhos com validação (`luac -p`) e
   reload do Hyprland (`hyprctl reload` + `hyprctl configerrors`).
+- **Resolução dos monitores** — na página **Hyprland**: lista os monitores
+  ativos via `hyprctl monitors -j`, mostra a resolução em uso e permite escolher
+  a resolução e a taxa de atualização (modos disponíveis do monitor,
+  `preferred`, `highres` ou `highrr`). A escolha é gravada em
+  `~/.config/hypr/config/monitors.lua` (preservando comentários e outras
+  regras), validada com `luac -p` e aplicada na hora com `hyprctl reload`.
 - **Hyprland em Lua** — configuração modular em `~/.config/hypr/config/*.lua`
   (tema, monitores, ambiente, geral, binds, regras, autostart, programas).
 - **Instalador automático** — instala dependências pelo `pacman`, faz backup das
@@ -49,7 +56,7 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
 | ![Início](assets/screenshots/home.png) | ![Aparência](assets/screenshots/appearance.png) |
 | **Wallpapers** — aba Meus wallpapers | **Wallpapers online** — busca no Wallhaven |
 | ![Wallpapers](assets/screenshots/wallpapers.png) | ![Wallpapers online](assets/screenshots/wallpapers-online.png) |
-| **Atalhos** — edição de `binds.lua` | **Hyprland** — perfis, geometria e input |
+| **Atalhos** — edição de `binds.lua` | **Hyprland** — resolução dos monitores, perfis e geometria |
 | ![Atalhos](assets/screenshots/shortcuts.png) | ![Hyprland](assets/screenshots/hyprland.png) |
 | **Barra & Shell** — edição de `Config.js` | |
 | ![Barra & Shell](assets/screenshots/shell.png) | |
@@ -96,7 +103,7 @@ cd rice
 6. **Apps Rust** — compila `rice-settings` e `rice-wallpaper` (release) com
    Cargo e instala binários, ícones e arquivos `.desktop`. Se a compilação
    falhar (ou `cargo` não existir), baixa os binários prontos da release
-   `v0.1.0` do GitHub.
+   `v0.2.0` do GitHub.
 7. **Tema inicial** — roda `~/.local/bin/rice/theme ~/Pictures/wallpaper.png
    dark scheme-vibrant` para gerar a paleta Material You e os temas dos apps.
 8. Se estiver dentro de uma sessão Hyprland, recarrega o compositor e o shell.
@@ -124,9 +131,10 @@ Exemplos:
 - Se o Hyprland já estava rodando, saia e entre de novo na sessão (ou rode
   `hyprctl reload && qs -c rice ipc call theme reload`). Em sessões com greetd +
   tuigreet, escolha a sessão **Hyprland** no login.
-- **Ajuste o monitor** em `~/.config/hypr/config/monitors.lua` — o repositório
-  mantém o modo original do rice (`1920x1080@74.97`); use `mode = "preferred"`
-  para o modo nativo do seu monitor.
+- **Ajuste o monitor** em `~/.config/hypr/config/monitors.lua` (ou pela página
+  **Hyprland** do Rice Settings, que lista as resoluções suportadas e aplica na
+  hora) — o repositório mantém o modo original do rice (`1920x1080@74.97`); use
+  `mode = "preferred"` para o modo nativo do seu monitor.
 - `~/.config/hypr/config/env.lua` define `LIBVA_DRIVER_NAME="radeonsi"` (AMD RX
   580 do setup original); remova/ajuste se usar outra GPU.
 - Teste o tema:
@@ -189,14 +197,17 @@ Gerenciador completo com 7 páginas:
 - **Barra & Shell** — edição visual de `~/.config/quickshell/rice/Config.js`
   (altura da barra, margens, raio, módulos visíveis, launcher, clipboard, OSD,
   notificações…), com debounce e reload suave do shell.
-- **Hyprland** — perfis de performance (`max`, `balanced`, `eye_candy`),
-  geometria (gaps, bordas, arredondamento), animações e teclado/mouse em
-  `theme.lua` e `general.lua`.
+- **Hyprland** — **monitores e resolução** (lista os monitores ativos via
+  `hyprctl monitors -j`, mostra o modo em uso e permite trocar resolução e taxa
+  de atualização gravando em `monitors.lua` com reload imediato); perfis de
+  performance (`max`, `balanced`, `eye_candy`), geometria (gaps, bordas,
+  arredondamento), animações e teclado/mouse em `theme.lua` e `general.lua`.
 - **Sistema** — versões, arquivos de configuração e manutenção.
 
 ```bash
 rice-settings                         # página Início
 rice-settings -p shortcuts            # atalhos de teclado
+rice-settings -p hyprland             # monitores/resolução, perfis e geometria
 rice-settings -p wallpaper --online   # aba de wallpapers online
 rice-settings --search "cyberpunk"    # busca no Wallhaven
 rice-settings --source openverse --search forest
@@ -315,6 +326,7 @@ o instalador troca pelo seu `$HOME` real no momento da instalação.
 | Cores e constantes do Hyprland (gaps, bordas, animações) | `~/.config/hypr/config/theme.lua` (ou página Hyprland) |
 | Atalhos de teclado | `~/.config/hypr/config/binds.lua` (ou página Atalhos) |
 | Programas padrão (terminal, file manager, launcher…) | `~/.config/hypr/config/programs.lua` |
+| Resolução e taxa de atualização dos monitores | página Hyprland (`~/.config/hypr/config/monitors.lua`) |
 | Regras de janela, monitores, ambiente, autostart | `~/.config/hypr/config/{rules,monitors,env,autostart}.lua` |
 | Templates do matugen (cores de apps) | `~/.config/matugen/templates/` e `config.toml` |
 | Pastas de wallpapers monitoradas | página Wallpaper → **Pastas** (`~/.config/rice/wallpaper-folders.conf`) |

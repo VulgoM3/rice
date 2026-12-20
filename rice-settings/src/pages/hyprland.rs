@@ -1,10 +1,100 @@
-//! Página do Hyprland: perfil de performance, geometria e entrada.
+//! Página do Hyprland: monitores/resolução, perfil de performance, geometria e entrada.
 
 use crate::app::{App, Page};
+use crate::backend::LiveMonitor;
 use crate::pages::{apply_footer, page_title, FooterState};
-use crate::theme::Palette;
+use crate::theme::{with_alpha, Palette};
 use crate::widgets::{self, icons};
-use eframe::egui::{Label, RichText, Ui, Vec2};
+use eframe::egui::{Align, ComboBox, Label, Layout, RichText, Ui, Vec2};
+
+fn format_refresh(v: f64) -> String {
+    let mut s = format!("{:.2}", v);
+    while s.ends_with('0') {
+        s.pop();
+    }
+    if s.ends_with('.') {
+        s.pop();
+    }
+    s
+}
+
+fn format_mode_label(mode: &str) -> String {
+    let m = mode.trim();
+    match m {
+        "preferred" => "Preferido (nativo do monitor)".to_string(),
+        "highres" => "Maior resolução (highres)".to_string(),
+        "highrr" => "Maior taxa de atualização (highrr)".to_string(),
+        "maxwidth" => "Maior largura (maxwidth)".to_string(),
+        _ => {
+            let (res, refresh) = match m.split_once('@') {
+                Some((r, hz)) => (r, Some(hz)),
+                None => (m, None),
+            };
+            let dims = res
+                .split_once('x')
+                .or_else(|| res.split_once('X'))
+                .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
+            match dims {
+                Some((w, h)) => {
+                    let base = format!("{} × {}", w, h);
+                    match refresh {
+                        Some(hz) => {
+                            let hz = hz.trim_end_matches("Hz").trim();
+                            match hz.parse::<f64>() {
+                                Ok(v) => format!("{} @ {} Hz", base, format_refresh(v)),
+                                Err(_) => format!("{} @ {}", base, hz),
+                            }
+                        }
+                        None => base,
+                    }
+                }
+                None => m.to_string(),
+            }
+        }
+    }
+}
+
+fn parse_mode_dims(mode: &str) -> Option<(u32, u32, Option<f64>)> {
+    let (res, refresh) = match mode.trim().split_once('@') {
+        Some((r, hz)) => (
+            r,
+            hz.trim_end_matches("Hz").trim().parse::<f64>().ok(),
+        ),
+        None => (mode.trim(), None),
+    };
+    let (w, h) = res.split_once('x').or_else(|| res.split_once('X'))?;
+    Some((w.parse().ok()?, h.parse().ok()?, refresh))
+}
+
+fn live_mode_label(mon: &LiveMonitor) -> String {
+    if mon.width == 0 || mon.height == 0 {
+        "modo desconhecido".to_string()
+    } else {
+        format!(
+            "{} × {} @ {} Hz",
+            mon.width,
+            mon.height,
+            format_refresh(mon.refresh)
+        )
+    }
+}
+
+/// True quando o modo configurado em `monitors.lua` claramente difere do modo ativo.
+fn mode_differs_from_live(mode: &str, mon: &LiveMonitor) -> bool {
+    let Some((w, h, refresh)) = parse_mode_dims(mode) else {
+        return false;
+    };
+    if mon.width == 0 || mon.height == 0 {
+        return false;
+    }
+    if w != mon.width || h != mon.height {
+        return true;
+    }
+    match refresh {
+        Some(r) => (r - mon.refresh).abs() > 0.5,
+        None => false,
+    }
+}
 
 const PERF_IDS: [&str; 3] = ["max", "balanced", "eye_candy"];
 const PERF_NAMES: [&str; 3] = ["Máximo", "Equilibrado", "Eye candy"];
@@ -22,6 +112,199 @@ const PERF_DETAILS: [&str; 3] = [
 
 pub fn draw(app: &mut App, ui: &mut Ui, p: &Palette) {
     page_title(ui, p, Page::Hyprland.title(), Page::Hyprland.subtitle());
+
+    // ----- Monitores e resolução -----
+    let mut refresh_monitors = false;
+    let mut monitor_change: Option<(String, String)> = None;
+    widgets::card(ui, p, |ui| {
+        widgets::card_header(
+            ui,
+            p,
+            Some(icons::MONITOR),
+            "Monitores e resolução",
+            Some("Escolha a resolução e a taxa de atualização de cada monitor. A alteração é salva em monitors.lua e aplicada com hyprctl reload."),
+        );
+
+        if app.monitors.is_empty() {
+            let msg = app
+                .monitors_error
+                .clone()
+                .unwrap_or_else(|| "Nenhum monitor ativo detectado pelo hyprctl.".to_string());
+            ui.add(
+                Label::new(RichText::new(msg).size(12.5).color(widgets::warn_color(p))).wrap(),
+            );
+            if !app.monitor_rules.is_empty() {
+                ui.add_space(8.0);
+                widgets::section_label(ui, p, "Regras em monitors.lua");
+                for rule in &app.monitor_rules {
+                    let label = if rule.output.is_empty() {
+                        "(padrão / todos)".to_string()
+                    } else {
+                        rule.output.clone()
+                    };
+                    ui.add(
+                        Label::new(
+                            RichText::new(format!(
+                                "{} · {}",
+                                label,
+                                format_mode_label(&rule.mode)
+                            ))
+                            .size(12.0)
+                            .color(p.on_surface_variant),
+                        )
+                        .wrap(),
+                    );
+                }
+            }
+        } else {
+            for (idx, mon) in app.monitors.iter().enumerate() {
+                if idx > 0 {
+                    ui.add_space(8.0);
+                    widgets::divider(ui, p);
+                    ui.add_space(8.0);
+                }
+                let configured = app.monitor_mode_for(&mon.name);
+                ui.horizontal(|ui| {
+                    ui.add(
+                        Label::new(
+                            RichText::new(&mon.name)
+                                .size(15.0)
+                                .strong()
+                                .color(p.on_surface),
+                        ),
+                    );
+                    if mon.disabled {
+                        widgets::badge(
+                            ui,
+                            "desativado",
+                            widgets::warn_color(p),
+                            with_alpha(widgets::warn_color(p), 0.14),
+                        );
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add(Label::new(
+                            RichText::new(format!("Em uso: {}", live_mode_label(mon)))
+                                .size(11.5)
+                                .color(p.primary),
+                        ));
+                    });
+                });
+                if !mon.description.is_empty() {
+                    ui.add(
+                        Label::new(
+                            RichText::new(&mon.description)
+                                .size(11.0)
+                                .color(p.on_surface_variant),
+                        )
+                        .truncate(),
+                    );
+                }
+                ui.add_space(6.0);
+
+                let mut options: Vec<(String, String)> = vec![
+                    ("preferred".to_string(), format_mode_label("preferred")),
+                    ("highres".to_string(), format_mode_label("highres")),
+                    ("highrr".to_string(), format_mode_label("highrr")),
+                ];
+                for m in &mon.modes {
+                    options.push((m.clone(), format_mode_label(m)));
+                }
+                if !options.iter().any(|(v, _)| v == &configured) {
+                    options.push((configured.clone(), format_mode_label(&configured)));
+                }
+                let selected_label = format_mode_label(&configured);
+
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(250.0, 34.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(
+                                Label::new(
+                                    RichText::new("Resolução e taxa de atualização")
+                                        .size(13.0)
+                                        .color(p.on_surface),
+                                )
+                                .wrap(),
+                            );
+                        },
+                    );
+                    ComboBox::from_id_salt(("monitor-mode", &mon.name))
+                        .width(290.0)
+                        .height(320.0)
+                        .selected_text(
+                            RichText::new(selected_label).size(13.0).color(p.on_surface),
+                        )
+                        .show_ui(ui, |ui| {
+                            for (val, label) in &options {
+                                let selected = *val == configured;
+                                if ui.selectable_label(selected, label).clicked() && !selected {
+                                    monitor_change = Some((mon.name.clone(), val.clone()));
+                                }
+                            }
+                        });
+                });
+                ui.add_space(4.0);
+                if mode_differs_from_live(&configured, mon) {
+                    ui.add(
+                        Label::new(
+                            RichText::new(format!(
+                                "Configurado em monitors.lua: {} — o modo ativo difere do configurado. Recarregue o Hyprland se necessário.",
+                                format_mode_label(&configured)
+                            ))
+                            .size(11.0)
+                            .color(widgets::warn_color(p)),
+                        )
+                        .wrap(),
+                    );
+                } else {
+                    ui.add(
+                        Label::new(
+                            RichText::new(format!(
+                                "Configurado em monitors.lua: {}",
+                                format_mode_label(&configured)
+                            ))
+                            .size(11.0)
+                            .color(p.on_surface_variant),
+                        )
+                        .wrap(),
+                    );
+                }
+            }
+        }
+
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if widgets::button(
+                ui,
+                p,
+                "Atualizar monitores",
+                Some(icons::REFRESH),
+                widgets::BtnKind::Outlined,
+            )
+            .clicked()
+            {
+                refresh_monitors = true;
+            }
+            ui.add(
+                Label::new(
+                    RichText::new("Detectado via hyprctl monitors -j · alterações aplicadas na hora.")
+                        .size(11.0)
+                        .color(p.on_surface_variant),
+                )
+                .wrap(),
+            );
+        });
+    });
+    ui.add_space(12.0);
+    if refresh_monitors {
+        app.refresh_monitors();
+    }
+    if let Some((name, mode)) = monitor_change {
+        if let Err(e) = app.set_monitor_mode(&name, &mode) {
+            app.error(e);
+        }
+    }
 
     // ----- Perfil de performance -----
     let current = app.theme_lua.perf.clone();
