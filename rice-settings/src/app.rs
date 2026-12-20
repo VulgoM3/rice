@@ -1,5 +1,6 @@
 //! Estado da aplicação, tema visual do egui, sidebar, toasts e loop de eventos.
 
+use crate::app_themes::{self, AppThemeCatalog};
 use crate::backend::{
     self, Backend, BackendCommand, BackendEvent, ServiceStatus, ThumbEvent, ThumbPool, Versions,
     WallpaperEntry,
@@ -21,7 +22,7 @@ use crate::widgets::{self, icons};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontFamily, FontId, Margin, RichText, Stroke, TextStyle,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -41,6 +42,7 @@ pub enum AppMode {
 pub enum Page {
     Home,
     Appearance,
+    AppThemes,
     Wallpaper,
     Shortcuts,
     Shell,
@@ -50,9 +52,10 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 9] = [
         Page::Home,
         Page::Appearance,
+        Page::AppThemes,
         Page::Wallpaper,
         Page::Shortcuts,
         Page::Shell,
@@ -65,6 +68,7 @@ impl Page {
         match self {
             Page::Home => "Início",
             Page::Appearance => "Aparência",
+            Page::AppThemes => "Temas dos apps",
             Page::Wallpaper => "Wallpaper",
             Page::Shortcuts => "Atalhos",
             Page::Shell => "Barra & Shell",
@@ -78,6 +82,7 @@ impl Page {
         match self {
             Page::Home => "Início",
             Page::Appearance => "Aparência",
+            Page::AppThemes => "Temas dos aplicativos",
             Page::Wallpaper => "Wallpapers",
             Page::Shortcuts => "Atalhos de teclado",
             Page::Shell => "Barra & Shell",
@@ -91,6 +96,7 @@ impl Page {
         match self {
             Page::Home => "Visão geral do seu rice — tema, wallpaper e serviços em tempo real.",
             Page::Appearance => "Modo, esquema de cores e paleta Material You gerados pelo matugen.",
+            Page::AppThemes => "Escolha o tema de cada app: Waybar, wofi, kitty, btop, fastfetch, Starship, fzf, hyprlock, GTK e Qt.",
             Page::Wallpaper => "Clique em uma imagem para aplicar no desktop e no tema em tempo real.",
             Page::Shortcuts => "Altere, adicione ou remova atalhos do Hyprland (binds.lua).",
             Page::Shell => "Aparência e comportamento do Quickshell (Config.js).",
@@ -108,6 +114,7 @@ impl Page {
         match self {
             Page::Home => icons::HOME,
             Page::Appearance => icons::PALETTE,
+            Page::AppThemes => icons::THEME,
             Page::Wallpaper => icons::WALLPAPER,
             Page::Shortcuts => icons::KEYBOARD,
             Page::Shell => icons::SHELL,
@@ -121,6 +128,7 @@ impl Page {
         match self {
             Page::Home => "home",
             Page::Appearance => "appearance",
+            Page::AppThemes => "app-themes",
             Page::Wallpaper => "wallpaper",
             Page::Shortcuts => "shortcuts",
             Page::Shell => "shell",
@@ -257,7 +265,7 @@ fn print_help(bin: &str, mode: AppMode) {
 Uso: {bin} [opções]
 
 Opções:
-  -p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|power|system>
+  -p, --page <home|appearance|app-themes|wallpaper|shortcuts|shell|hyprland|power|system>
                                 {page_hint}
       --size <LARGURAxALTURA>   tamanho inicial da janela
       --folders                 abre o gerenciador de pastas de wallpapers
@@ -664,6 +672,14 @@ pub struct App {
     state_rec: Option<SystemTime>,
     theme_js_rec: Option<SystemTime>,
 
+    // --- temas individuais dos apps (app-themes.json) ---
+    pub app_themes: AppThemeCatalog,
+    pub app_theme_state: BTreeMap<String, String>,
+    app_themes_rec: Option<SystemTime>,
+    app_theme_state_rec: Option<SystemTime>,
+    pub app_theme_busy: Option<String>,
+    pub app_theme_bulk: String,
+
     // --- serviços / versões ---
     pub services: ServiceStatus,
     pub versions: Versions,
@@ -718,6 +734,11 @@ impl App {
         let programs = parse_programs_lua(&read_opt(&paths.programs_lua).unwrap_or_default());
         let binds = parse_binds_lua(&read_opt(&paths.binds_lua).unwrap_or_default(), &programs);
         let online_pool = OnlinePool::new(paths.online_thumbs_dir.clone());
+        let app_themes = app_themes::load_catalog(&paths.app_themes_file);
+        let app_theme_state = app_themes::sanitize_state(
+            &app_themes,
+            app_themes::load_state(&paths.app_themes_state),
+        );
         let online_requested = cli.online || cli.search.is_some();
         let online_source = cli
             .source
@@ -729,6 +750,12 @@ impl App {
         let mut app = Self {
             state_rec: mtime(&paths.state_file),
             theme_js_rec: mtime(&paths.theme_js),
+            app_themes,
+            app_theme_state,
+            app_themes_rec: mtime(&paths.app_themes_file),
+            app_theme_state_rec: mtime(&paths.app_themes_state),
+            app_theme_busy: None,
+            app_theme_bulk: app_themes::MATERIAL.to_string(),
             shell_rec: mtime(&paths.config_js),
             theme_lua_rec: mtime(&paths.theme_lua),
             general_lua_rec: mtime(&paths.general_lua),
@@ -1432,6 +1459,45 @@ impl App {
     }
 
     // -----------------------------------------------------------------------
+    // Temas individuais dos aplicativos (Waybar, wofi, kitty, ...)
+    // -----------------------------------------------------------------------
+
+    pub fn reload_app_theme_state(&mut self) {
+        let state = app_themes::load_state(&self.paths.app_themes_state);
+        self.app_theme_state = app_themes::sanitize_state(&self.app_themes, state);
+        self.app_theme_state_rec = mtime(&self.paths.app_themes_state);
+    }
+
+    pub fn set_app_theme(&mut self, app_id: &str, theme_id: &str) {
+        if self.app_theme_busy.is_some() {
+            return;
+        }
+        let current = self
+            .app_theme_state
+            .get(app_id)
+            .map(String::as_str)
+            .unwrap_or(app_themes::MATERIAL);
+        if current == theme_id {
+            return;
+        }
+        self.app_theme_busy = Some(app_id.to_string());
+        self.backend.send(BackendCommand::ApplyAppTheme {
+            app: app_id.to_string(),
+            theme: theme_id.to_string(),
+        });
+    }
+
+    pub fn set_all_app_themes(&mut self, theme_id: &str) {
+        if self.app_theme_busy.is_some() {
+            return;
+        }
+        self.app_theme_busy = Some("*".to_string());
+        self.backend.send(BackendCommand::ApplyAllAppThemes {
+            theme: theme_id.to_string(),
+        });
+    }
+
+    // -----------------------------------------------------------------------
     // Wallpapers
     // -----------------------------------------------------------------------
 
@@ -1883,6 +1949,15 @@ impl App {
             let wp = self.state.wallpaper.clone();
             self.ensure_thumb(&wp);
         }
+        if mtime(&self.paths.app_themes_file) != self.app_themes_rec {
+            self.app_themes = app_themes::load_catalog(&self.paths.app_themes_file);
+            self.app_themes_rec = mtime(&self.paths.app_themes_file);
+            self.app_theme_state =
+                app_themes::sanitize_state(&self.app_themes, self.app_theme_state.clone());
+        }
+        if mtime(&self.paths.app_themes_state) != self.app_theme_state_rec {
+            self.reload_app_theme_state();
+        }
 
         if !self.hypr_dirty && self.hypr_apply_at.is_none() {
             if mtime(&self.paths.theme_lua) != self.theme_lua_rec {
@@ -1957,6 +2032,15 @@ impl App {
                     self.state_rec = mtime(&self.paths.state_file);
                     self.theme_js_rec = mtime(&self.paths.theme_js);
                     self.error(format!("Falha ao aplicar tema: {}", detail));
+                }
+            }
+            BackendEvent::AppThemeApplied { ok, detail } => {
+                self.app_theme_busy = None;
+                self.reload_app_theme_state();
+                if ok {
+                    self.success(detail);
+                } else {
+                    self.error(format!("Tema dos apps: {}", detail));
                 }
             }
             BackendEvent::HyprReloaded { ok, detail } => {

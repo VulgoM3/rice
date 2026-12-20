@@ -73,6 +73,14 @@ EOF
 }
 
 apply_theme() {
+    # Serializa com o app-theme (Rice Settings) para Rice Settings e Rice
+    # Wallpapers não sobrescreverem o tema um do outro.
+    if [ "${RICE_THEME_LOCKED:-0}" != "1" ]; then
+        mkdir -p "$STATE_DIR"
+        exec 9>"$STATE_DIR/theme.lock"
+        flock 9
+        export RICE_THEME_LOCKED=1
+    fi
     if [ ! -f "$WALLPAPER" ]; then
         echo "erro: wallpaper não encontrado: $WALLPAPER" >&2
         exit 1
@@ -102,6 +110,15 @@ apply_theme() {
     save_state
 
     apply_gtk_mode
+
+    # Reaplica os temas individuais escolhidos no Rice Settings (Waybar, wofi,
+    # kitty etc.) por cima do que o matugen acabou de gerar.
+    local app_theme="$HOME_DIR/.local/bin/rice/app-theme"
+    if [ -x "$app_theme" ]; then
+        if ! "$app_theme" restore >/dev/null; then
+            echo "aviso: não foi possível reaplicar os temas individuais dos apps" >&2
+        fi
+    fi
 
     # hyprpaper: aplica o novo wallpaper em todos os monitores.
     # O hyprpaper 0.8+ exige o nome do monitor no IPC (",caminho" não funciona).

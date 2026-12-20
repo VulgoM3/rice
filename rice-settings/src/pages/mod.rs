@@ -1,6 +1,7 @@
 //! Páginas do aplicativo.
 
 mod appearance;
+mod app_themes;
 mod home;
 mod hyprland;
 mod power;
@@ -35,6 +36,7 @@ pub fn draw_page(app: &mut App, ui: &mut Ui) {
             match page {
                 Page::Home => home::draw(app, ui, &p),
                 Page::Appearance => appearance::draw(app, ui, &p),
+                Page::AppThemes => app_themes::draw(app, ui, &p),
                 Page::Wallpaper => wallpaper::draw(app, ui, &p),
                 Page::Shortcuts => shortcuts::draw(app, ui, &p),
                 Page::Shell => shell::draw(app, ui, &p),

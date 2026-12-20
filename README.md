@@ -22,6 +22,13 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   (10 esquemas Material You) via `~/.local/bin/rice/theme` (matugen), aplicado em
   Hyprland, Quickshell, kitty, waybar, wofi, btop, fastfetch, Starship, fzf,
   hyprlock, GTK 3/4 e Qt (qt6ct).
+- **Temas individuais dos apps** — página **Temas dos apps** no Rice Settings
+  (ou CLI `~/.local/bin/rice/app-theme`): Waybar, wofi, kitty, btop, fastfetch,
+  Starship, fzf, hyprlock, GTK 3/4 e Qt podem seguir o **Material You** do
+  wallpaper ou usar um preset próprio (**Catppuccin Mocha/Latte, Tokyo Night,
+  Nord, Dracula, Gruvbox Dark, Rosé Pine, Everforest Dark, Kanagawa**), com
+  opção de aplicar um preset a todos de uma vez. O script `theme` reaplica os
+  temas individuais depois de cada troca de wallpaper/modo/esquema.
 - **Quickshell** (`qs -c rice`) — barra superior flutuante com blur (efeito de
   vidro), workspaces, janela ativa, mídia (MPRIS), relógio, bandeja, rede,
   Bluetooth, volume, CPU/RAM, notificações (toasts + central), launcher fuzzy
@@ -49,8 +56,8 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   notificações e OSD do Quickshell (respeitando o perfil de performance: sem
   blur em `max`).
 - **Rice Settings** (`rice-settings`) — gerenciador completo: Início, Aparência,
-  Wallpaper, **Atalhos**, Barra & Shell, Hyprland (incluindo **resolução dos
-  monitores**), **Energia** e Sistema.
+  **Temas dos apps**, Wallpaper, **Atalhos**, Barra & Shell, Hyprland (incluindo
+  **resolução dos monitores**), **Energia** e Sistema.
 - **Rice Wallpapers** (`rice-wallpaper`) — app dedicado de wallpapers (locais e
   online), abre direto na página Wallpaper.
 - **Wallpapers online** — aba **Baixar da internet**: busca por termo no
@@ -115,6 +122,8 @@ Todas as capturas ficam em [`imagens/`](imagens/) (clique para ver em tamanho re
 | ![Atalhos](imagens/rice-settings-atalhos.png) | ![Hyprland](imagens/rice-settings-hyprland.png) |
 | **Barra & Shell** — edição de `Config.js` | **Energia** — idle, DPMS, bloqueio e suspensão (hypridle) |
 | ![Barra & Shell](imagens/rice-settings-barra-shell.png) | ![Energia](imagens/rice-settings-energia.png) |
+| **Temas dos apps** — tema próprio para Waybar, wofi, kitty, btop, fastfetch… | |
+| ![Temas dos apps](imagens/rice-settings-temas-apps.png) | |
 | **Sistema** — informações do ambiente e diagnóstico | **Rice Wallpapers** — app dedicado de wallpapers |
 | ![Sistema](imagens/rice-settings-sistema.png) | ![Rice Wallpapers](imagens/rice-wallpaper.png) |
 
@@ -154,8 +163,9 @@ cd rice
    `gtk-3.0/`, `gtk-4.0/`, `qt6ct/`, `fastfetch/`, `btop/`, `waybar/`, `wofi/`,
    `rice/` e `starship.toml` em `~/.config/`, substituindo o placeholder
    `__HOME__` pelo seu `$HOME` real.
-4. **Scripts** — instala `theme`, `launcher`, `clipboard`, `notifications`,
-   `powermenu`, `dashboard` e `screenshot` em `~/.local/bin/rice/`, garante
+4. **Scripts** — instala `theme`, `app-theme`, `launcher`, `clipboard`,
+   `notifications`, `powermenu`, `dashboard` e `screenshot` em
+   `~/.local/bin/rice/`, garante
    `~/.local/bin` no `PATH` do bash/zsh e adiciona o bloco
    `# >>> rice: shell >>>` no `~/.bashrc` (carrega `~/.config/rice/shell.sh`:
    fastfetch, Starship, aliases, zoxide e fzf).
@@ -204,12 +214,17 @@ Exemplos:
   ~/.local/bin/rice/theme ~/Pictures/wallpaper.png dark scheme-vibrant
   ~/.local/bin/rice/theme toggle
   ~/.local/bin/rice/theme status
+  ~/.local/bin/rice/app-theme list
+  ~/.local/bin/rice/app-theme set waybar catppuccin-mocha
+  ~/.local/bin/rice/app-theme reset
   ```
 
   Todos os apps (Quickshell, kitty, waybar, wofi, btop, fastfetch, Starship,
   fzf, GTK, Qt) leem os arquivos gerados pelo matugen — ao trocar o tema pelo
   app ou pelo comando acima, eles acompanham a nova paleta (o `theme` também
-  recarrega o waybar se estiver rodando).
+  recarrega o waybar se estiver rodando). Exceções: apps com um tema próprio
+  escolhido em **Temas dos apps** (ou via `app-theme set`) continuam com o
+  preset escolhido e são reaplicados automaticamente pelo `theme`.
 
 - Abra um **terminal novo** para ver o fastfetch, o prompt Starship e os
   aliases. Para pular o fastfetch automático naquele shell, use
@@ -298,10 +313,18 @@ Os dois binários ficam em `rice-settings/` (código-fonte, crate `rice-settings
 
 ### `rice-settings`
 
-Gerenciador completo com 8 páginas:
+Gerenciador completo com 9 páginas:
 
 - **Início** — wallpaper/tema atuais, paleta Material You e serviços do rice.
-- **Aparência** — modo claro/escuro, 10 esquemas Material You e paleta ao vivo.
+- **Aparência** — modo claro/escuro, 10 esquemas Material You, paleta ao vivo e
+  atalho para os temas individuais dos apps.
+- **Temas dos apps** — escolha o tema de cada aplicativo (Waybar, wofi, kitty,
+  btop, fastfetch, Starship, fzf, hyprlock, GTK 3/4 e Qt6CT): Material You
+  (segue o wallpaper) ou um preset pronto (Catppuccin Mocha/Latte, Tokyo Night,
+  Nord, Dracula, Gruvbox Dark, Rosé Pine, Everforest Dark, Kanagawa), com
+  prévia das cores, aplicação individual ou em todos de uma vez e reload
+  imediato dos apps suportados. Estado em
+  `~/.local/state/rice/app-themes.json`; lógica no script `rice/app-theme`.
 - **Wallpaper** — abas **Meus wallpapers** (pastas monitoradas, miniaturas em
   cache, busca, aplicar, menu de contexto) e **Baixar da internet**.
 - **Atalhos** — edição de `binds.lua`: alterar combinação (captura de teclas ou
@@ -329,9 +352,10 @@ rice-settings -p wallpaper --online   # aba de wallpapers online
 rice-settings --search "cyberpunk"    # busca no Wallhaven
 rice-settings --source openverse --search forest
 rice-settings -p appearance
+rice-settings -p app-themes           # temas individuais dos apps
 ```
 
-Opções: `-p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|power|system>`,
+Opções: `-p, --page <home|appearance|app-themes|wallpaper|shortcuts|shell|hyprland|power|system>`,
 `--size <LARGURAxALTURA>`, `--folders`, `--online`,
 `--source <wallhaven|openverse>`, `--search <termo>`, `--screenshot <arquivo>`,
 `--screenshot-delay <ms>`, `-V/--version`, `-h/--help`.
@@ -419,13 +443,15 @@ rice/
 │   ├── btop/                     btop.conf + themes/rice.theme (gerado)
 │   ├── waybar/                   config.jsonc + style.css (gerado)
 │   ├── wofi/                     config + style.css (gerado)
-│   ├── rice/                     shell.sh (bash: fastfetch, Starship, aliases…) +
-│   │                             fzf.sh (gerado)
+│   ├── rice/                     shell.sh (bash: fastfetch, Starship, aliases…),
+│   │                             fzf.sh (gerado) e app-themes.json (catálogo de
+│   │                             temas prontos + apps/templates para o app-theme)
 │   ├── starship.toml             prompt Starship (gerado pelo matugen)
 │   ├── gtk-3.0/, gtk-4.0/        settings.ini + gtk.css (gerado)
 │   └── qt6ct/                    qt6ct.conf + colors/rice.conf (gerado)
 ├── local/bin/rice/               scripts instalados em ~/.local/bin/rice/
-│   ├── theme                     matugen + hyprpaper + reload de apps
+│   ├── theme                     matugen + hyprpaper + reload de apps + overrides dos apps
+│   ├── app-theme                 temas individuais de Waybar, wofi, kitty, btop, fastfetch, Starship, fzf, hyprlock, GTK e Qt
 │   ├── launcher, clipboard, notifications, powermenu, dashboard
 │   └── screenshot                região (slurp + swappy) ou tela inteira
 ├── imagens/                      capturas de tela (desktop, painéis, apps, Waybar, hyprlock)

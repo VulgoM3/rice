@@ -89,7 +89,7 @@ O que é instalado:
   ~/.config/kitty, ~/.config/gtk-3.0, ~/.config/gtk-4.0, ~/.config/qt6ct,
   ~/.config/fastfetch, ~/.config/btop, ~/.config/starship.toml, ~/.config/rice,
   ~/.config/waybar e ~/.config/wofi (alternativas opcionais à barra/launcher)
-  ~/.local/bin/rice/*  (theme, launcher, clipboard, notifications, powermenu, dashboard, screenshot)
+  ~/.local/bin/rice/*  (theme, app-theme, launcher, clipboard, notifications, powermenu, dashboard, screenshot)
   ~/.local/bin/rice-settings e ~/.local/bin/rice-wallpaper (+ .desktop e ícones)
   ~/Pictures/wallpaper.png (somente se ainda não existir)
   bloco "rice: shell" no ~/.bashrc (fastfetch, Starship, aliases, zoxide, fzf)
@@ -457,7 +457,7 @@ finish() {
     printf '\n%sInstalação do rice concluída!%s\n\n' "$C_GREEN" "$C_RESET"
     printf '  Configs : %s/.config/{hypr,quickshell/rice,matugen,kitty,gtk-3.0,gtk-4.0,qt6ct}\n' "$TARGET_HOME"
     printf '            %s/.config/{fastfetch,btop,waybar,wofi,rice} + starship.toml\n' "$TARGET_HOME"
-    printf '  Scripts : %s/.local/bin/rice/  (theme, launcher, clipboard, notifications, powermenu, dashboard, screenshot)\n' "$TARGET_HOME"
+    printf '  Scripts : %s/.local/bin/rice/  (theme, app-theme, launcher, clipboard, notifications, powermenu, dashboard, screenshot)\n' "$TARGET_HOME"
     printf '  Apps    : %s/.local/bin/rice-settings e %s/.local/bin/rice-wallpaper\n' "$TARGET_HOME" "$TARGET_HOME"
     if [ -n "$BACKUP_FILE" ]; then
         printf '  Backup  : %s\n' "$BACKUP_FILE"
@@ -482,6 +482,9 @@ Próximos passos:
     são carregados pelo ~/.bashrc via ~/.config/rice/shell.sh.
   - Ajuste o monitor em ~/.config/hypr/config/monitors.lua se necessário.
   - Teste o tema: ~/.local/bin/rice/theme ~/Pictures/wallpaper.png dark scheme-vibrant
+  - Temas individuais de Waybar, wofi, kitty, btop, fastfetch, Starship, fzf,
+    hyprlock, GTK e Qt: abra "Temas dos apps" no Rice Settings ou use
+    ~/.local/bin/rice/app-theme list
   - waybar e wofi estão instalados e tematizados como alternativas opcionais;
     a barra/launcher padrão é o Quickshell (não rode os dois juntos).
 EOF

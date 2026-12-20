@@ -8,7 +8,7 @@ São dois binários no mesmo crate:
 
 | Binário | Função |
 |---|---|
-| `rice-settings` | Gerenciador completo: Início, Aparência, Wallpaper, Atalhos, Barra & Shell, Hyprland, Energia e Sistema |
+| `rice-settings` | Gerenciador completo: Início, Aparência, Temas dos apps, Wallpaper, Atalhos, Barra & Shell, Hyprland, Energia e Sistema |
 | `rice-wallpaper` | App dedicado de wallpapers — abre direto na página Wallpaper (com botão de engrenagem que abre o `rice-settings`) |
 
 A interface é desenhada pelo próprio app (sem GTK/QML): lê a paleta Material You
@@ -22,6 +22,18 @@ Nerd Font do sistema.
   cores chama `~/.local/bin/rice/theme <wallpaper> <modo> <esquema>`, que roda o
   matugen, atualiza Hyprland/Quickshell/kitty/GTK/Qt e recarrega o shell.
   A paleta e o tema da própria janela mudam na hora.
+- **Temas dos aplicativos (`app-theme`)** — página **Temas dos apps**: Waybar,
+  wofi, kitty, btop, fastfetch, Starship, fzf, hyprlock, GTK 3/4 e Qt6CT podem
+  seguir o Material You do wallpaper ou usar um preset próprio (**Catppuccin
+  Mocha/Latte, Tokyo Night, Nord, Dracula, Gruvbox Dark, Rosé Pine, Everforest
+  Dark, Kanagawa**). O catálogo (presets, roles de cor, templates e arquivos de
+  saída) fica em `~/.config/rice/app-themes.json`; as escolhas ficam em
+  `~/.local/state/rice/app-themes.json`; a aplicação roda
+  `~/.local/bin/rice/app-theme`. A página mostra a prévia das cores de cada
+  app, permite escolher o preset por app ou aplicar um preset em todos de uma
+  vez, além de restaurar o Material You em todos. O `theme` reaplica os
+  overrides automaticamente depois de cada troca de wallpaper/modo/esquema, e
+  Waybar/kitty recebem reload imediato (`SIGUSR2`/`SIGUSR1`).
 - **Wallpapers** — grade virtualizada com miniaturas 16:9 geradas em segundo
   plano (cache em `~/.cache/rice-settings/thumbs`), busca por nome/pasta,
   gerenciamento de pastas monitoradas (recursivo até 4 níveis, config em
@@ -77,7 +89,8 @@ Nerd Font do sistema.
   arquivo, e o status do serviço aparece na página.
 - **Sincronização externa** — alterações feitas por fora em `Config.js`,
   `theme.lua`, `general.lua`, `monitors.lua`, `hypridle.conf`, `binds.lua`,
-  `programs.lua`, `Theme.js` ou `theme.env` são detectadas por mtime (~900 ms)
+  `programs.lua`, `Theme.js`, `theme.env` ou nos arquivos de temas dos apps
+  (`app-themes.json` do catálogo e do estado) são detectadas por mtime (~900 ms)
   e refletidas na interface aberta.
 - **Sistema** — versões de Hyprland/Quickshell/matugen, status dos serviços,
   atalhos para abrir os arquivos/pastas de configuração, limpeza de cache e
@@ -90,6 +103,7 @@ Nerd Font do sistema.
 ```bash
 rice-settings                         # gerenciador completo (página Início)
 rice-settings -p shortcuts            # abre direto nos atalhos de teclado
+rice-settings -p app-themes           # temas individuais dos apps (Waybar, wofi, kitty…)
 rice-settings -p power                # energia e tela (hypridle)
 rice-settings -p wallpaper --online   # abre a aba de wallpapers online
 rice-settings --search "cyberpunk"    # busca no Wallhaven e mostra os resultados
@@ -110,7 +124,7 @@ entradas em `~/.local/share/applications` com ícones em
 ### Opções de linha de comando
 
 ```
--p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|power|system>
+-p, --page <home|appearance|app-themes|wallpaper|shortcuts|shell|hyprland|power|system>
                               página inicial
     --size <LARGURAxALTURA>   tamanho inicial da janela (padrão 1140x760 / 1180x780)
     --folders                 abre o gerenciador de pastas de wallpapers
@@ -170,6 +184,10 @@ crate `image`.
 | `~/.config/hypr/config/binds.lua` | Atalhos de teclado (editado pela página Atalhos) |
 | `~/.config/hypr/config/programs.lua` | Programas usados pelos atalhos (lido para descrever ações) |
 | `~/.local/bin/rice/theme` | Aplica wallpaper/modo/esquema (chamado pelo backend) |
+| `~/.local/bin/rice/app-theme` | Aplica/restaura os temas individuais dos apps (chamado pelo backend) |
+| `~/.config/rice/app-themes.json` | Catálogo de temas prontos, apps, templates e saídas (lido) |
+| `~/.local/state/rice/app-themes.json` | Apps com tema próprio; ausente = Material You (lido) |
+| `~/.config/matugen/templates/` | Templates usados para gerar o tema de cada app (lidos por `app-theme`) |
 | `~/.local/state/rice/theme.env` | Estado atual do tema (lido) |
 | `~/.config/rice/current-wallpaper` | Symlink para o wallpaper ativo (lido) |
 | `~/.config/rice/wallpaper-folders.conf` | Pastas monitoradas (padrão: `~/Pictures`) |
@@ -193,6 +211,7 @@ Durante os testes foram corrigidos dois pontos no script de tema:
 src/
   lib.rs            exporta os módulos
   app.rs            estado do app, CLI, tema/estilos, backend, atalhos, online, screenshot
+  app_themes.rs     catálogo/estado dos temas individuais dos apps e prévia de cores
   theme.rs          estado do tema, leitura de Theme.js e paleta Material
   config.rs         parse/escrita pontual de Config.js, theme.lua, general.lua, monitors.lua, hypridle.conf, binds.lua e pastas
   backend.rs        worker de comandos (tema, reloads, reinício do hypridle, abrir), monitores (hyprctl), miniaturas e scan
@@ -201,7 +220,8 @@ src/
   pages/
     mod.rs          roteamento, topbar do app de wallpapers, footer e helpers
     home.rs         visão geral, paleta, serviços, perfil de performance
-    appearance.rs   modo, esquemas de cor, paleta, wallpaper base
+    appearance.rs   modo, esquemas de cor, paleta, atalho para Temas dos apps
+    app_themes.rs   temas individuais de Waybar, wofi, kitty, btop, fastfetch, Starship, fzf, hyprlock, GTK e Qt
     wallpaper.rs    abas, faixa do tema atual, pastas, toolbar, grade virtualizada
     wallpaper_online.rs  busca, filtros, grade de resultados e paginação online
     shortcuts.rs    página de atalhos de teclado (binds.lua)

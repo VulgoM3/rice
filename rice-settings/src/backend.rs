@@ -322,6 +322,13 @@ pub enum BackendCommand {
         mode: Mode,
         scheme: String,
     },
+    ApplyAppTheme {
+        app: String,
+        theme: String,
+    },
+    ApplyAllAppThemes {
+        theme: String,
+    },
     ReloadHypr,
     ReloadShell,
     ReloadIdle,
@@ -337,6 +344,10 @@ pub enum BackendEvent {
         detail: String,
         state: ThemeState,
         palette: Palette,
+    },
+    AppThemeApplied {
+        ok: bool,
+        detail: String,
     },
     HyprReloaded {
         ok: bool,
@@ -460,6 +471,75 @@ fn handle_command(paths: &Paths, cmd: BackendCommand, tx: &Sender<BackendEvent>)
                 state,
                 palette,
             });
+        }
+        BackendCommand::ApplyAppTheme { app, theme } => {
+            let result = Command::new(&paths.app_theme_script)
+                .arg("set")
+                .arg(&app)
+                .arg(&theme)
+                .output();
+            let (ok, detail) = match result {
+                Ok(out) if out.status.success() => {
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    let msg = last_nonempty_line(&stdout)
+                        .unwrap_or("Tema do aplicativo aplicado")
+                        .to_string();
+                    (true, msg)
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    let msg = concise_failure(
+                        &err,
+                        &stdout,
+                        format!("app-theme terminou com {}", out.status),
+                    );
+                    (false, msg)
+                }
+                Err(e) => (
+                    false,
+                    format!(
+                        "falha ao executar {}: {}",
+                        paths.app_theme_script.display(),
+                        e
+                    ),
+                ),
+            };
+            let _ = tx.send(BackendEvent::AppThemeApplied { ok, detail });
+        }
+        BackendCommand::ApplyAllAppThemes { theme } => {
+            let result = Command::new(&paths.app_theme_script)
+                .arg("set-all")
+                .arg(&theme)
+                .output();
+            let (ok, detail) = match result {
+                Ok(out) if out.status.success() => {
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    let msg = last_nonempty_line(&stdout)
+                        .unwrap_or("Tema aplicado em todos os aplicativos")
+                        .to_string();
+                    (true, msg)
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    let msg = concise_failure(
+                        &err,
+                        &stdout,
+                        format!("app-theme terminou com {}", out.status),
+                    );
+                    (false, msg)
+                }
+                Err(e) => (
+                    false,
+                    format!(
+                        "falha ao executar {}: {}",
+                        paths.app_theme_script.display(),
+                        e
+                    ),
+                ),
+            };
+            let _ = tx.send(BackendEvent::AppThemeApplied { ok, detail });
         }
         BackendCommand::ReloadHypr => {
             let (ok, detail) = match Command::new("hyprctl").arg("reload").output() {

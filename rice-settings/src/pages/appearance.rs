@@ -25,6 +25,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, p: &Palette) {
 
     let applying = app.is_applying();
     let state = app.state.clone();
+    let mut go_app_themes = false;
     let mode_txt = match state.mode {
         Mode::Dark => "Escuro",
         Mode::Light => "Claro",
@@ -150,6 +151,54 @@ pub fn draw(app: &mut App, ui: &mut Ui, p: &Palette) {
     });
     ui.add_space(12.0);
 
+    // ----- Atalho para os temas individuais dos apps -----
+    let custom_apps = app
+        .app_theme_state
+        .values()
+        .filter(|t| t.as_str() != crate::app_themes::MATERIAL)
+        .count();
+    widgets::card(ui, p, |ui| {
+        widgets::card_header(
+            ui,
+            p,
+            Some(icons::THEME),
+            "Temas dos aplicativos",
+            Some("Waybar, wofi, kitty, btop, fastfetch, Starship, fzf, hyprlock, GTK e Qt podem seguir o Material You ou usar um preset próprio."),
+        );
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            if widgets::button(
+                ui,
+                p,
+                "Abrir Temas dos apps",
+                Some(icons::THEME),
+                BtnKind::Tonal,
+            )
+            .clicked()
+            {
+                go_app_themes = true;
+            }
+            let note = if custom_apps == 0 {
+                "Todos os apps estão seguindo o Material You do wallpaper.".to_string()
+            } else {
+                format!(
+                    "{} {} com tema próprio (o restante segue o Material You).",
+                    custom_apps,
+                    if custom_apps == 1 { "app" } else { "apps" }
+                )
+            };
+            ui.add(
+                Label::new(
+                    RichText::new(note)
+                        .size(11.5)
+                        .color(p.on_surface_variant),
+                )
+                .wrap(),
+            );
+        });
+    });
+    ui.add_space(12.0);
+
     // ----- Wallpaper base -----
     let wp = app.state.wallpaper.clone();
     app.ensure_thumb(&wp);
@@ -207,5 +256,8 @@ pub fn draw(app: &mut App, ui: &mut Ui, p: &Palette) {
 
     if go_wallpaper {
         app.page = Page::Wallpaper;
+    }
+    if go_app_themes {
+        app.page = Page::AppThemes;
     }
 }

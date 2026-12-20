@@ -1,0 +1,517 @@
+#!/usr/bin/env python3
+# Temas individuais dos aplicativos do rice: Waybar, wofi, kitty, btop,
+# fastfetch, Starship, fzf, hyprlock, GTK 3/4 e Qt6CT.
+#
+# O catálogo fica em ~/.config/rice/app-themes.json (temas prontos, templates
+# e arquivos de saída). As escolhas ficam em ~/.local/state/rice/app-themes.json;
+# app sem entrada = Material You (segue o wallpaper via matugen).
+#
+# Uso:
+#   app-theme set <app> <tema>     aplica um tema a um app (ou 'material')
+#   app-theme set-all <tema>       aplica o mesmo tema a todos os apps
+#   app-theme reset                volta todos os apps para o Material You
+#   app-theme restore              reaplica os temas próprios após o matugen
+#   app-theme status               mostra o tema atual de cada app
+#   app-theme list                 lista apps e temas disponíveis
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "rice"
+CATALOG_PATH = CONFIG_DIR / "rice" / "app-themes.json"
+STATE_PATH = STATE_DIR / "app-themes.json"
+TEMPLATES_DIR = CONFIG_DIR / "matugen" / "templates"
+THEME_SCRIPT = HOME / ".local/bin/rice/theme"
+LOCK_PATH = STATE_DIR / "theme.lock"
+MATERIAL = "material"
+
+PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Linux sempre tem fcntl
+    fcntl = None
+
+
+class AppThemeError(Exception):
+    pass
+
+
+@contextmanager
+def theme_lock():
+    """Serializa mudanças de tema entre o Rice Settings e o Rice Wallpapers."""
+    if os.environ.get("RICE_THEME_LOCKED") == "1" or fcntl is None:
+        yield
+        return
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock_file = open(LOCK_PATH, "w")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        os.environ["RICE_THEME_LOCKED"] = "1"
+        yield
+    finally:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        lock_file.close()
+
+
+def atomic_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.tmp-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def load_catalog() -> dict:
+    try:
+        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise AppThemeError(
+            f"catálogo de temas não encontrado: {CATALOG_PATH} "
+            "(reinstale o rice ou rode install.sh)"
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        raise AppThemeError(f"não foi possível ler {CATALOG_PATH}: {exc}")
+    if not isinstance(data, dict) or not data.get("themes") or not data.get("apps"):
+        raise AppThemeError(f"catálogo inválido: {CATALOG_PATH}")
+    return data
+
+
+def catalog_indexes(catalog: dict) -> tuple[dict, dict]:
+    themes = {t["id"]: t for t in catalog["themes"] if isinstance(t, dict) and "id" in t}
+    apps = {a["id"]: a for a in catalog["apps"] if isinstance(a, dict) and "id" in a}
+    return themes, apps
+
+
+def load_state(app_ids: set[str], theme_ids: set[str]) -> dict[str, str]:
+    try:
+        raw = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    state: dict[str, str] = {}
+    for app, theme in raw.items():
+        if (
+            isinstance(app, str)
+            and isinstance(theme, str)
+            and app in app_ids
+            and theme in theme_ids
+            and theme != MATERIAL
+        ):
+            state[app] = theme
+    return state
+
+
+def save_state(state: dict[str, str]) -> None:
+    clean = {k: v for k, v in sorted(state.items()) if v != MATERIAL}
+    atomic_write(
+        STATE_PATH,
+        json.dumps(clean, ensure_ascii=False, indent=2) + "\n",
+    )
+
+
+def expand_home(path_str: str) -> Path:
+    if path_str == "~":
+        return HOME
+    if path_str.startswith("~/"):
+        return HOME / path_str[2:]
+    return Path(path_str)
+
+
+def render_template(text: str, palette: dict[str, str], mode: str, theme_name: str) -> str:
+    def replace(match: re.Match) -> str:
+        key = match.group(1).strip()
+        if key == "mode":
+            return mode
+        if key == "is_dark_mode":
+            return "true" if mode == "dark" else "false"
+        parts = key.split(".")
+        if len(parts) == 4 and parts[0] == "colors" and parts[2] == "default":
+            role, prop = parts[1], parts[3]
+            hex_color = palette.get(role)
+            if not hex_color:
+                raise AppThemeError(f"cor '{role}' ausente no tema {theme_name}")
+            h = hex_color.lstrip("#").lower()
+            if len(h) == 3:
+                h = "".join(ch * 2 for ch in h)
+            if len(h) != 6 or any(ch not in "0123456789abcdef" for ch in h):
+                raise AppThemeError(f"cor inválida para '{role}': {hex_color}")
+            if prop == "hex":
+                return "#" + h
+            if prop == "hex_stripped":
+                return h
+            if prop == "red":
+                return str(int(h[0:2], 16))
+            if prop == "green":
+                return str(int(h[2:4], 16))
+            if prop == "blue":
+                return str(int(h[4:6], 16))
+        raise AppThemeError(f"placeholder não suportado no template: {{{{{key}}}}}")
+
+    out = PLACEHOLDER_RE.sub(replace, text)
+    out = out.replace("__HOME__", str(HOME))
+    # Deixa claro no cabeçalho que este arquivo não veio do matugen.
+    out = out.replace(
+        "GERADO AUTOMATICAMENTE pelo matugen",
+        f"GERADO AUTOMATICAMENTE pelo Rice Settings (tema {theme_name})",
+        1,
+    )
+    return out
+
+
+def render_app(app: dict, theme: dict) -> list[tuple[Path, str]]:
+    app_name = app.get("name", app["id"])
+    theme_name = theme.get("name", theme["id"])
+    theme_id = theme["id"]
+    if theme_id == MATERIAL:
+        raise AppThemeError("tema material é gerado pelo matugen")
+    mode = theme.get("mode")
+    if mode not in ("dark", "light"):
+        raise AppThemeError(f"modo inválido no tema {theme_name}: {mode}")
+    palette = theme.get("colors") or {}
+    template_name = app.get("template")
+    if not template_name:
+        raise AppThemeError(f"template ausente para o app {app_name}")
+    template_path = TEMPLATES_DIR / template_name
+    try:
+        template = template_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise AppThemeError(f"template não encontrado para {app_name}: {template_path} ({exc})")
+    rendered = render_template(template, palette, mode, theme_name)
+    outputs = app.get("outputs") or []
+    if not outputs:
+        raise AppThemeError(f"nenhum arquivo de saída configurado para {app_name}")
+    return [(expand_home(str(out)), rendered) for out in outputs]
+
+
+def render_apps(app_entries: list[dict], theme: dict) -> list[tuple[Path, str]]:
+    files: list[tuple[Path, str]] = []
+    for app in app_entries:
+        files.extend(render_app(app, theme))
+    return files
+
+
+def write_files(files: list[tuple[Path, str]]) -> None:
+    for path, content in files:
+        atomic_write(path, content)
+
+
+def apply_gtk_variant(mode: str) -> None:
+    if mode == "light":
+        gtk_theme, icon_theme = "Materia", "Papirus"
+        prefer, prefer_flag = "prefer-light", 0
+    else:
+        gtk_theme, icon_theme = "Materia-dark", "Papirus-Dark"
+        prefer, prefer_flag = "prefer-dark", 1
+    settings_path = HOME / ".config/gtk-3.0/settings.ini"
+    atomic_write(
+        settings_path,
+        f"""[Settings]
+gtk-theme-name={gtk_theme}
+gtk-icon-theme-name={icon_theme}
+gtk-font-name=Inter 10
+gtk-cursor-theme-name=Vimix-cursors
+gtk-cursor-theme-size=24
+gtk-application-prefer-dark-theme={prefer_flag}
+gtk-enable-animations=true
+""",
+    )
+    qt_conf = HOME / ".config/qt6ct/qt6ct.conf"
+    if qt_conf.exists():
+        try:
+            text = qt_conf.read_text(encoding="utf-8")
+            text = re.sub(r"(?m)^icon_theme=.*$", f"icon_theme={icon_theme}", text)
+            atomic_write(qt_conf, text)
+        except OSError:
+            pass
+    if shutil.which("gsettings"):
+        for key, value in (
+            ("gtk-theme", gtk_theme),
+            ("icon-theme", icon_theme),
+            ("font-name", "Inter 10"),
+            ("cursor-theme", "Vimix-cursors"),
+            ("cursor-size", "24"),
+            ("color-scheme", prefer),
+        ):
+            subprocess.run(
+                ["gsettings", "set", "org.gnome.desktop.interface", key, value],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+
+
+def reload_apps(app_entries: list[dict]) -> None:
+    ids = {a["id"] for a in app_entries}
+    if "kitty" in ids and shutil.which("pkill"):
+        subprocess.run(
+            ["pkill", "-USR1", "-x", "kitty"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    if "waybar" in ids and shutil.which("pgrep") and shutil.which("pkill"):
+        running = (
+            subprocess.run(
+                ["pgrep", "-x", "waybar"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if running:
+            subprocess.run(
+                ["pkill", "-USR2", "-x", "waybar"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+
+
+def refresh_apps(app_entries: list[dict], theme: dict) -> None:
+    files = render_apps(app_entries, theme)
+    write_files(files)
+    if any(a["id"] == "gtk" for a in app_entries):
+        apply_gtk_variant(theme["mode"])
+    reload_apps(app_entries)
+
+
+def restore_custom(state: dict[str, str], themes: dict, apps: dict, quiet: bool = False) -> None:
+    """Reaplica todos os overrides salvos (sem reload; usado após o matugen)."""
+    custom_apps: list[dict] = []
+    for app_id, theme_id in state.items():
+        app = apps.get(app_id)
+        theme = themes.get(theme_id)
+        if not app or not theme:
+            continue
+        try:
+            write_files(render_app(app, theme))
+            custom_apps.append(app)
+        except AppThemeError as exc:
+            print(f"aviso: {exc}", file=sys.stderr)
+    if any(a["id"] == "gtk" for a in custom_apps):
+        gtk_theme = themes[state["gtk"]]
+        apply_gtk_variant(gtk_theme["mode"])
+
+
+def run_theme_script() -> None:
+    if not THEME_SCRIPT.is_file():
+        raise AppThemeError(f"script de tema não encontrado: {THEME_SCRIPT}")
+    env = os.environ.copy()
+    env["RICE_THEME_LOCKED"] = "1"
+    res = subprocess.run(
+        [str(THEME_SCRIPT)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+        env=env,
+    )
+    if res.returncode != 0:
+        msg = (res.stderr.strip().splitlines() or res.stdout.strip().splitlines() or [""])[-1]
+        raise AppThemeError(f"falha ao reaplicar o tema principal: {msg}")
+
+
+def cmd_set(app_id: str, theme_id: str) -> str:
+    catalog = load_catalog()
+    themes, apps = catalog_indexes(catalog)
+    if app_id not in apps:
+        raise AppThemeError(f"app desconhecido: {app_id}")
+    if theme_id not in themes:
+        raise AppThemeError(f"tema desconhecido: {theme_id}")
+    app = apps[app_id]
+    app_name = app.get("name", app_id)
+    state = load_state(set(apps), set(themes))
+
+    if theme_id == MATERIAL:
+        if app_id not in state:
+            return f"{app_name}: já está usando o Material You"
+        old_state = dict(state)
+        previous_theme = themes[state.pop(app_id)]
+        save_state(state)
+        try:
+            run_theme_script()
+        except AppThemeError:
+            save_state(old_state)
+            try:
+                write_files(render_app(app, previous_theme))
+            except AppThemeError:
+                pass
+            raise
+        return f"{app_name}: de volta ao Material You"
+
+    theme = themes[theme_id]
+    theme_name = theme.get("name", theme_id)
+    files = render_app(app, theme)
+    old_state = dict(state)
+    previous_theme = themes.get(state.get(app_id, ""))
+    state[app_id] = theme_id
+    save_state(state)
+    try:
+        write_files(files)
+        if app_id == "gtk":
+            apply_gtk_variant(theme["mode"])
+        reload_apps([app])
+    except OSError as exc:
+        save_state(old_state)
+        if previous_theme:
+            try:
+                write_files(render_app(app, previous_theme))
+            except AppThemeError:
+                pass
+        raise AppThemeError(f"não foi possível escrever o tema de {app_name}: {exc}")
+    return f"{app_name}: tema {theme_name} aplicado"
+
+
+def cmd_set_all(theme_id: str) -> str:
+    catalog = load_catalog()
+    themes, apps = catalog_indexes(catalog)
+    if theme_id not in themes:
+        raise AppThemeError(f"tema desconhecido: {theme_id}")
+    state = load_state(set(apps), set(themes))
+    old_state = dict(state)
+
+    if theme_id == MATERIAL:
+        if not state:
+            return "todos os aplicativos já estão no Material You"
+        save_state({})
+        try:
+            run_theme_script()
+        except AppThemeError:
+            save_state(old_state)
+            restore_custom(old_state, themes, apps)
+            raise
+        return "Material You aplicado em todos os aplicativos"
+
+    theme = themes[theme_id]
+    theme_name = theme.get("name", theme_id)
+    app_entries = list(apps.values())
+    files = render_apps(app_entries, theme)
+    new_state = {app_id: theme_id for app_id in apps}
+    save_state(new_state)
+    try:
+        write_files(files)
+        if "gtk" in apps:
+            apply_gtk_variant(theme["mode"])
+        reload_apps(app_entries)
+    except OSError as exc:
+        save_state(old_state)
+        restore_custom(old_state, themes, apps)
+        raise AppThemeError(f"não foi possível aplicar o tema em todos os apps: {exc}")
+    return f"Tema {theme_name} aplicado em todos os aplicativos"
+
+
+def cmd_restore() -> None:
+    catalog = load_catalog()
+    themes, apps = catalog_indexes(catalog)
+    state = load_state(set(apps), set(themes))
+    if not state:
+        return
+    restore_custom(state, themes, apps)
+
+
+def cmd_status() -> None:
+    catalog = load_catalog()
+    themes, apps = catalog_indexes(catalog)
+    state = load_state(set(apps), set(themes))
+    for app_id, app in apps.items():
+        theme_id = state.get(app_id, MATERIAL)
+        theme_name = themes.get(theme_id, {}).get("name", theme_id)
+        print(f"{app_id}={theme_id} ({theme_name})")
+
+
+def cmd_list() -> None:
+    catalog = load_catalog()
+    themes, apps = catalog_indexes(catalog)
+    state = load_state(set(apps), set(themes))
+    print("Apps:")
+    for app_id, app in apps.items():
+        current = state.get(app_id, MATERIAL)
+        print(f"  {app_id:10s} {app.get('desc', '')} [atual: {current}]")
+    print("Temas:")
+    for theme_id, theme in themes.items():
+        print(f"  {theme_id:18s} {theme.get('name', '')} ({theme.get('mode', '')})")
+
+
+def usage() -> None:
+    print(
+        """Uso: app-theme <comando> [argumentos]
+
+  set <app> <tema>    aplica um tema a um app (ou 'material')
+  set-all <tema>      aplica o mesmo tema a todos os apps
+  reset               volta todos os apps para o Material You
+  restore             reaplica os temas próprios após o matugen
+  status              mostra o tema atual de cada app
+  list                lista apps e temas disponíveis
+
+Apps: waybar, wofi, kitty, btop, fastfetch, starship, fzf, hyprlock, gtk, qt
+Temas: material + presets do catálogo (~/.config/rice/app-themes.json)""",
+        file=sys.stderr,
+    )
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
+        usage()
+        return 0 if len(argv) >= 2 else 2
+    cmd = argv[1]
+    try:
+        if cmd == "set":
+            if len(argv) != 4:
+                raise AppThemeError("uso: app-theme set <app> <tema>")
+            with theme_lock():
+                print(cmd_set(argv[2], argv[3]))
+        elif cmd == "set-all":
+            if len(argv) != 3:
+                raise AppThemeError("uso: app-theme set-all <tema>")
+            with theme_lock():
+                print(cmd_set_all(argv[2]))
+        elif cmd == "reset":
+            with theme_lock():
+                print(cmd_set_all(MATERIAL))
+        elif cmd == "restore":
+            with theme_lock():
+                cmd_restore()
+        elif cmd == "status":
+            cmd_status()
+        elif cmd == "list":
+            cmd_list()
+        else:
+            raise AppThemeError(f"comando desconhecido: {cmd}")
+    except AppThemeError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
