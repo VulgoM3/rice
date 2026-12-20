@@ -1,7 +1,6 @@
 /* GERADO AUTOMATICAMENTE pelo matugen (template: wofi-style.css). NÃO EDITE À MÃO.
  * Aplicar tema: ~/.local/bin/rice/theme <wallpaper> [dark|light] [esquema]
- * O launcher padrão do rice é o do Quickshell (SUPER + R); o wofi fica como
- * alternativa tematizado com a mesma paleta. */
+ * Launcher de aplicativos do rice (SUPER + R / SUPER + D) — wofi tematizado. */
 
 * {
     font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;

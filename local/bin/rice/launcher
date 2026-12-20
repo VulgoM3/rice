@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launcher de aplicativos (Quickshell).
+# Launcher interno do Quickshell (fallback; o launcher padrão do rice é o wofi).
 # Se o shell ainda não estiver rodando, inicia-o antes.
 set -euo pipefail
 

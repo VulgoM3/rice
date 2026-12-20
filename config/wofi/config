@@ -1,6 +1,6 @@
-# Wofi — alternativa opcional ao launcher do Quickshell (SUPER + R).
+# Wofi — launcher de aplicativos do rice (SUPER + R / SUPER + D e botão da barra).
 # O tema visual (style.css) é gerado pelo matugen via ~/.local/bin/rice/theme.
-# Para experimentar: wofi --show drun
+# Testar: wofi --show drun
 width=560
 height=420
 location=center

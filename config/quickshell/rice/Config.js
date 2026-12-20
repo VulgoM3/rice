@@ -33,6 +33,9 @@ var showPowerButton = true;
 var workspaceCount = 5;
 
 // ----- Launcher -----
+// true = wofi (padrão: SUPER + R / SUPER + D e botão da barra)
+// false = launcher interno do Quickshell
+var launcherUseWofi = true;
 var launcherWidth = 640;
 var launcherTopMargin = 130;
 var launcherMaxResults = 9;

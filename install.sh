@@ -88,7 +88,7 @@ O que é instalado:
   ~/.config/hypr, ~/.config/quickshell/rice, ~/.config/matugen,
   ~/.config/kitty, ~/.config/gtk-3.0, ~/.config/gtk-4.0, ~/.config/qt6ct,
   ~/.config/fastfetch, ~/.config/btop, ~/.config/starship.toml, ~/.config/rice,
-  ~/.config/waybar e ~/.config/wofi (alternativas opcionais à barra/launcher)
+  ~/.config/waybar e ~/.config/wofi (waybar = barra alternativa; wofi = launcher padrão)
   ~/.local/bin/rice/*  (theme, app-theme, launcher, clipboard, notifications, powermenu, dashboard, screenshot)
   ~/.local/bin/rice-settings e ~/.local/bin/rice-wallpaper (+ .desktop e ícones)
   ~/Pictures/wallpaper.png (somente se ainda não existir)
@@ -124,7 +124,7 @@ PACMAN_PKGS=(
     quickshell matugen
     # Terminal e shell
     kitty fastfetch btop starship eza zoxide bat fzf fd
-    # Alternativa de barra/launcher (a padrão é o Quickshell)
+    # Launcher padrão (wofi) e barra alternativa (waybar; barra padrão = Quickshell)
     waybar wofi
     # Apps e visual
     dolphin qt6ct
@@ -485,8 +485,9 @@ Próximos passos:
   - Temas individuais de Waybar, wofi, kitty, btop, fastfetch, Starship, fzf,
     hyprlock, GTK e Qt: abra "Temas dos apps" no Rice Settings ou use
     ~/.local/bin/rice/app-theme list
-  - waybar e wofi estão instalados e tematizados como alternativas opcionais;
-    a barra/launcher padrão é o Quickshell (não rode os dois juntos).
+  - wofi é o launcher padrão (SUPER + R / D e botão da barra); waybar é a
+    barra alternativa opcional (o Quickshell continua para painéis, notificações,
+    clipboard, OSD e menu de energia; não rode Waybar e Quickshell juntos).
 EOF
 }
 

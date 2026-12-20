@@ -31,9 +31,12 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   temas individuais depois de cada troca de wallpaper/modo/esquema.
 - **Quickshell** (`qs -c rice`) — barra superior flutuante com blur (efeito de
   vidro), workspaces, janela ativa, mídia (MPRIS), relógio, bandeja, rede,
-  Bluetooth, volume, CPU/RAM, notificações (toasts + central), launcher fuzzy
-  com ícones e dicas de teclado, histórico de clipboard, OSD de volume e menu de
-  energia.
+  Bluetooth, volume, CPU/RAM, notificações (toasts + central), histórico de
+  clipboard, OSD de volume e menu de energia (o botão do launcher na barra abre
+  o wofi por padrão; o launcher interno continua disponível em `Launcher.qml`).
+- **Launcher wofi** — o **wofi** é o launcher padrão do rice (`SUPER + R`,
+  `SUPER + D` e botão da barra), com busca fuzzy, ícones e tema gerado pelo
+  matugen (ou um preset próprio em **Temas dos apps**).
 - **Painel do relógio** — clique no relógio (na barra do Quickshell ou do
   Waybar) abre um painel de vidro com a **mídia em reprodução** (capa, título,
   artista, play/pause, anterior/próximo e barra de progresso com **seek** via
@@ -44,13 +47,12 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   `bat`, `zoxide`, `fzf`, `fd`), **btop** com tema do matugen e **kitty**
   ajustado (abas powerline, cursor beam, transparência). Tudo carregado pelo
   `~/.bashrc` via `~/.config/rice/shell.sh`.
-- **Alternativas waybar/wofi** — configs completas e tematizadas de **waybar**
-  (ilhas de vidro, workspaces, janela ativa, relógio, bandeja, rede, Bluetooth,
-  volume, CPU/RAM e energia) e **wofi** (busca fuzzy com ícones) para quem
-  preferir trocar a barra/launcher do Quickshell; já instaladas e prontas. A
-  barra do Quickshell detecta o Waybar e se **oculta automaticamente** enquanto
-  ele estiver rodando (e volta quando ele para), então as duas nunca se
-  sobrepõem; o relógio de ambas abre o mesmo painel de mídia/sistema.
+- **Waybar alternativa** — config completa e tematizada de **waybar** (ilhas
+  de vidro, workspaces, janela ativa, relógio, bandeja, rede, Bluetooth,
+  volume, CPU/RAM e energia), já instalada e pronta. A barra do Quickshell
+  detecta o Waybar e se **oculta automaticamente** enquanto ele estiver rodando
+  (e volta quando ele para), então as duas nunca se sobrepõem; o relógio de
+  ambas abre o mesmo painel de mídia/sistema.
 - **Blur dos painéis** — regras `hl.layer_rule()` em `rules.lua` dão efeito de
   vidro à barra, painel do relógio, launcher, clipboard, menu de energia,
   notificações e OSD do Quickshell (respeitando o perfil de performance: sem
@@ -107,7 +109,7 @@ Todas as capturas ficam em [`imagens/`](imagens/) (clique para ver em tamanho re
 | ![Terminal com fastfetch](imagens/terminal-fastfetch.png) | ![btop](imagens/btop.png) |
 | **hyprlock** — tela de bloqueio com blur e data em pt_BR | **Waybar** — barra alternativa com ilhas de vidro |
 | ![hyprlock](imagens/hyprlock.png) | ![Waybar](imagens/waybar.png) |
-| **Waybar + painel do relógio** — o mesmo painel abre pelo relógio da Waybar | **Waybar + wofi** — launcher alternativo tematizado |
+| **Waybar + painel do relógio** — o mesmo painel abre pelo relógio da Waybar | **Waybar + wofi** — launcher wofi tematizado com a paleta do wallpaper |
 | ![Waybar com painel](imagens/waybar-dashboard.png) | ![Waybar e wofi](imagens/waybar-wofi.png) |
 
 ### Rice Settings e Rice Wallpapers
@@ -248,26 +250,30 @@ Exemplos:
 - **`~/.config/kitty/kitty.conf`** — fonte JetBrainsMono Nerd Font, padding,
   cursor beam, abas powerline na parte inferior, transparência e tema em
   `~/.config/kitty/rice-theme.conf`.
-- **`~/.config/waybar/` e `~/.config/wofi/`** — alternativas opcionais e
-  tematizadas. A barra e o launcher **padrão** são os do Quickshell; quando o
-  Waybar está rodando, a barra do Quickshell se esconde sozinha (o Quickshell
-  continua ativo para launcher, painéis, notificações e painel do relógio).
+- **`~/.config/wofi/` e `~/.config/waybar/`** — **wofi** é o launcher padrão
+  (botão da barra, `SUPER + R` e `SUPER + D`), com config e estilo tematizado;
+  **waybar** é a barra alternativa opcional. Quando o Waybar está rodando, a
+  barra do Quickshell se esconde sozinha (o Quickshell continua ativo para
+  painéis, notificações, clipboard, OSD, menu de energia e painel do relógio).
   Para testar:
 
   ```bash
+  # abrir o launcher wofi
+  wofi --show drun
+
   # waybar no lugar da barra do Quickshell (a barra do Quickshell se oculta)
   waybar &
-
-  # wofi como launcher avulso (o SUPER + R continua abrindo o do Quickshell)
-  wofi --show drun
   ```
 
   Ao fechar o Waybar (`pkill -x waybar`), a barra do Quickshell volta em ~2 s.
   Se quiser adotar o waybar permanentemente, troque `qs -c rice -d` por
   `waybar` em `~/.config/hypr/config/autostart.lua` (e reinicie a sessão ou
-  rode `hyprctl reload`), mantendo `qs -c rice -d` para os painéis. Para usar o
-  wofi no atalho, aponte `launcher` em
-  `~/.config/hypr/config/programs.lua` para `wofi --show drun`.
+  rode `hyprctl reload`), mantendo `qs -c rice -d` para os painéis. Para voltar
+  ao launcher interno do Quickshell, aponte `launcher` em
+  `~/.config/hypr/config/programs.lua` para
+  `home .. "/.local/bin/rice/launcher"`, ajuste o `on-click` do
+  `custom/launcher` do Waybar para `~/.local/bin/rice/launcher` e mude
+  `launcherUseWofi` para `false` em `~/.config/quickshell/rice/Config.js`.
 
 ## Atalhos padrão
 
@@ -281,7 +287,7 @@ Configurados em `~/.config/hypr/config/binds.lua` e editáveis pela página
 | `SUPER + M` | Sair do Hyprland |
 | `SUPER + E` | Gerenciador de arquivos (dolphin) |
 | `SUPER + V` | Alternar janela flutuante |
-| `SUPER + R` / `SUPER + D` | Launcher (Quickshell) |
+| `SUPER + R` / `SUPER + D` | Launcher (wofi) |
 | `SUPER + P` | Alternar pseudo-tiling |
 | `SUPER + J` | Alternar split (togglesplit) |
 | `SUPER + L` | Bloquear sessão (hyprlock) |
@@ -429,7 +435,7 @@ rice/
 │   │       ├── rules.lua         regras de janela (inclui rice-settings/wallpaper)
 │   │       ├── autostart.lua     programas ao iniciar
 │   │       └── permissions.lua
-│   ├── quickshell/rice/          shell Quickshell (barra, launcher, OSD, etc.)
+│   ├── quickshell/rice/          shell Quickshell (barra, painéis, notificações, OSD etc.)
 │   │   ├── shell.qml, Bar.qml, Dashboard.qml, Launcher.qml, Clipboard.qml,
 │   │   ├── Osd.qml, Notification*.qml, PowerMenu.qml, BarButton.qml
 │   │   ├── Config.js             ajustes visuais/comportamento (editável no app)
@@ -452,7 +458,8 @@ rice/
 ├── local/bin/rice/               scripts instalados em ~/.local/bin/rice/
 │   ├── theme                     matugen + hyprpaper + reload de apps + overrides dos apps
 │   ├── app-theme                 temas individuais de Waybar, wofi, kitty, btop, fastfetch, Starship, fzf, hyprlock, GTK e Qt
-│   ├── launcher, clipboard, notifications, powermenu, dashboard
+│   ├── launcher                  launcher interno do Quickshell (fallback; padrão = wofi)
+│   ├── clipboard, notifications, powermenu, dashboard
 │   └── screenshot                região (slurp + swappy) ou tela inteira
 ├── imagens/                      capturas de tela (desktop, painéis, apps, Waybar, hyprlock)
 ├── rice-settings/                código-fonte Rust (rice-settings + rice-wallpaper)
@@ -486,7 +493,8 @@ o instalador troca pelo seu `$HOME` real no momento da instalação.
 | Prompt, aliases, fastfetch automático, zoxide e fzf | `~/.config/rice/shell.sh` e `~/.config/starship.toml` |
 | Cores/itens do fastfetch | `~/.config/matugen/templates/fastfetch.jsonc` → `~/.config/fastfetch/config.jsonc` |
 | btop (layout e tema) | `~/.config/btop/btop.conf` e `~/.config/matugen/templates/btop.theme` |
-| Barra/launcher alternativos | `~/.config/waybar/config.jsonc`, `~/.config/wofi/config` (+ estilos gerados) |
+| Launcher padrão (wofi x Quickshell) | `~/.config/hypr/config/programs.lua` e `launcherUseWofi` em `~/.config/quickshell/rice/Config.js` |
+| Barra alternativa (waybar) e visual do wofi | `~/.config/waybar/config.jsonc`, `~/.config/wofi/config` (+ estilos gerados) |
 | Regras de blur dos painéis do Quickshell | `~/.config/hypr/config/rules.lua` |
 
 ### Script `rice/theme`
@@ -515,7 +523,8 @@ symlink `~/.config/rice/current-wallpaper` (usado pelo hyprpaper e hyprlock).
 - **Hyprland 0.57+** com suporte a configuração em Lua (`~/.config/hypr/hyprland.lua`).
 - **Quickshell 0.3+**, **matugen 4.2+**, `kitty`, `fastfetch`, `btop`,
   `starship`, `eza`, `zoxide`, `bat`, `fzf`, `fd`, `curl`, `lua`/`luac`,
-  `python3`. `waybar` e `wofi` são opcionais (alternativas já tematizadas).
+  `python3`. `waybar` é opcional (barra alternativa tematizada); `wofi` é o
+  launcher padrão.
 - Sessão Wayland (greetd/tuigreet, SDDM ou início por TTY com `Hyprland`/`uwsm`).
 - Para compilar os apps: Rust/Cargo e um linker (`gcc`/`clang` — `base-devel`).
   Sem Rust, use `./install.sh --prebuilt`.

@@ -20,8 +20,8 @@
 
     "custom/launcher": {
         "format": "󰣇",
-        "tooltip": "Launcher (Quickshell)",
-        "on-click": "__HOME__/.local/bin/rice/launcher"
+        "tooltip": "Launcher (wofi)",
+        "on-click": "wofi --show drun"
     },
 
     "hyprland/workspaces": {

@@ -11,9 +11,18 @@ ShellRoot {
     id: root
 
     // Quando o Waybar está rodando (barra alternativa), a barra do Quickshell
-    // fica oculta para não sobrepor — os painéis (dashboard, launcher etc.)
-    // continuam funcionando normalmente.
+    // fica oculta para não sobrepor — os painéis (dashboard etc.) continuam
+    // funcionando normalmente.
     property bool waybarActive: true
+
+    // Botão do launcher na barra: wofi (padrão) ou launcher interno do Quickshell.
+    function openLauncher() {
+        if (Config.launcherUseWofi) {
+            Quickshell.execDetached(["wofi", "--show", "drun"]);
+        } else {
+            launcher.toggle();
+        }
+    }
 
     // ----- Tema -----
     IpcHandler {
@@ -51,7 +60,7 @@ ShellRoot {
             required property var modelData
             screen: modelData
             unreadCount: notifications.unread
-            onLauncherRequested: launcher.toggle()
+            onLauncherRequested: root.openLauncher()
             onPowerMenuRequested: powerMenu.toggle()
             onNotificationsRequested: notificationCenter.toggle()
             onDashboardRequested: dashboard.toggle()
