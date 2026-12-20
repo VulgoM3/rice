@@ -1,0 +1,18 @@
+/* GERADO AUTOMATICAMENTE pelo matugen (template: gtk.css). NÃO EDITE À MÃO. */
+@define-color accent_color #c5c0ff;
+@define-color accent_bg_color #3800e0;
+@define-color accent_fg_color #e4dfff;
+@define-color theme_selected_bg_color #c5c0ff;
+@define-color theme_selected_fg_color #2500a1;
+@define-color window_bg_color #13121c;
+@define-color window_fg_color #e5e0ef;
+@define-color view_bg_color #1b1a25;
+@define-color view_fg_color #e5e0ef;
+@define-color headerbar_bg_color #1f1e29;
+@define-color headerbar_fg_color #e5e0ef;
+@define-color card_bg_color #2a2934;
+@define-color card_fg_color #e5e0ef;
+@define-color popover_bg_color #2a2934;
+@define-color popover_fg_color #e5e0ef;
+@define-color dialog_bg_color #2a2934;
+@define-color dialog_fg_color #e5e0ef;

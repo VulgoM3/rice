@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Rice Settings
+Name[pt_BR]=Configurações do Rice
+Comment=Manage the rice configuration (Hyprland + Quickshell)
+Comment[pt_BR]=Gerencia as configurações do rice (Hyprland + Quickshell)
+Exec=__HOME__/.local/bin/rice-settings %U
+Icon=rice-settings
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=rice;hyprland;quickshell;theme;tema;wallpaper;config;
+StartupNotify=true
+StartupWMClass=rice-settings

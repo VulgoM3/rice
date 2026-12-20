@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Rice Wallpapers
+Name[pt_BR]=Wallpapers do Rice
+Comment=Switch the desktop wallpaper and theme in real time
+Comment[pt_BR]=Troca o wallpaper e o tema do desktop em tempo real
+Exec=__HOME__/.local/bin/rice-wallpaper %U
+Icon=rice-wallpaper
+Terminal=false
+Categories=Graphics;
+Keywords=rice;wallpaper;papel de parede;theme;tema;hyprland;
+StartupNotify=true
+StartupWMClass=rice-wallpaper

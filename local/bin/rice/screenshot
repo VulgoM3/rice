@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Uso: screenshot [region|full]
+# region (padrão): seleciona área com slurp e abre no swappy
+# full: tela inteira no swappy
+set -euo pipefail
+
+mode="${1:-region}"
+
+case "$mode" in
+  region)
+    geom="$(slurp)" || exit 0
+    grim -g "$geom" - | swappy -f -
+    ;;
+  full)
+    grim - | swappy -f -
+    ;;
+  *)
+    echo "uso: screenshot [region|full]" >&2
+    exit 1
+    ;;
+esac

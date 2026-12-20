@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Launcher de aplicativos (Quickshell).
+# Se o shell ainda não estiver rodando, inicia-o antes.
+set -euo pipefail
+
+if ! qs -c rice ipc call launcher toggle >/dev/null 2>&1; then
+  qs -c rice -d >/dev/null 2>&1 || true
+  sleep 0.6
+  qs -c rice ipc call launcher toggle >/dev/null 2>&1 || true
+fi

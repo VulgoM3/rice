@@ -1,0 +1,34 @@
+# Config do matugen — gera a paleta Material You a partir do wallpaper
+# e escreve os arquivos de tema dos apps (Hyprland, Quickshell, kitty, hyprlock, GTK).
+# Normalmente você não roda matugen direto: use ~/.local/bin/rice/theme
+
+[config]
+reload_apps = false
+
+[templates.hypr_colors]
+input_path = "__HOME__/.config/matugen/templates/colors.lua"
+output_path = "__HOME__/.config/hypr/config/colors.lua"
+
+[templates.quickshell_theme]
+input_path = "__HOME__/.config/matugen/templates/quickshell-theme.js"
+output_path = "__HOME__/.config/quickshell/rice/Theme.js"
+
+[templates.kitty_theme]
+input_path = "__HOME__/.config/matugen/templates/kitty-theme.conf"
+output_path = "__HOME__/.config/kitty/rice-theme.conf"
+
+[templates.hyprlock]
+input_path = "__HOME__/.config/matugen/templates/hyprlock.conf"
+output_path = "__HOME__/.config/hypr/hyprlock.conf"
+
+[templates.gtk3]
+input_path = "__HOME__/.config/matugen/templates/gtk.css"
+output_path = "__HOME__/.config/gtk-3.0/gtk.css"
+
+[templates.gtk4]
+input_path = "__HOME__/.config/matugen/templates/gtk.css"
+output_path = "__HOME__/.config/gtk-4.0/gtk.css"
+
+[templates.qt6ct_colors]
+input_path = "__HOME__/.config/matugen/templates/qt6ct-colors.conf"
+output_path = "__HOME__/.config/qt6ct/colors/rice.conf"

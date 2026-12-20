@@ -1,0 +1,11 @@
+# build do Rust
+/rice-settings/target/
+/rice-settings/.cargo/
+*.part
+.thumb-*
+
+# backups / temporários
+*.bak
+*.orig
+*.swp
+.DS_Store

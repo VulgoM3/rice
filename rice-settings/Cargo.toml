@@ -1,0 +1,29 @@
+[package]
+name = "rice-settings"
+version = "0.1.0"
+edition = "2021"
+description = "Gerenciador de configuração e wallpapers do rice (Hyprland + Quickshell + matugen)"
+license = "MIT"
+
+[lib]
+name = "rice_settings"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rice-settings"
+path = "src/bin/rice-settings.rs"
+
+[[bin]]
+name = "rice-wallpaper"
+path = "src/bin/rice-wallpaper.rs"
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

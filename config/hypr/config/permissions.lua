@@ -1,0 +1,5 @@
+-- Permissões (Hyprland 0.57+). Só têm efeito com ecosystem.enforce_permissions = true.
+-- Exemplos:
+--   hl.permission("/usr/bin/grim", "screencopy", "allow")
+--   hl.permission("/usr/lib/xdg-desktop-portal-hyprland", "screencopy", "allow")
+--   hl.permission("/usr/bin/hyprpm", "plugin", "allow")

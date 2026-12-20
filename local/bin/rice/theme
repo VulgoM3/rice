@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Tema do rice: wallpaper + paleta Material You (matugen) + reload dos apps.
+#
+# Uso:
+#   theme                                  reaplica o tema salvo
+#   theme <wallpaper> [dark|light] [esquema]
+#   theme mode <dark|light>                troca só o modo (mantém wallpaper/esquema)
+#   theme scheme <esquema>                 troca só o esquema de cores
+#   theme toggle                           alterna dark <-> light
+#   theme status                           mostra o estado atual
+#
+# Esquemas: scheme-vibrant (padrão), scheme-tonal-spot, scheme-content,
+#           scheme-expressive, scheme-fidelity, scheme-neutral, scheme-rainbow,
+#           scheme-fruit-salad, scheme-monochrome, scheme-smart
+set -euo pipefail
+
+HOME_DIR="$HOME"
+STATE_DIR="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/rice"
+STATE_FILE="$STATE_DIR/theme.env"
+RICE_DIR="$HOME_DIR/.config/rice"
+LINK="$RICE_DIR/current-wallpaper"
+MATUGEN_CONFIG="$HOME_DIR/.config/matugen/config.toml"
+DEFAULT_WALLPAPER="$HOME_DIR/Pictures/wallpaper.png"
+DEFAULT_MODE="dark"
+DEFAULT_SCHEME="scheme-vibrant"
+
+WALLPAPER="$DEFAULT_WALLPAPER"
+MODE="$DEFAULT_MODE"
+SCHEME="$DEFAULT_SCHEME"
+# shellcheck disable=SC1090
+[ -f "$STATE_FILE" ] && source "$STATE_FILE"
+
+usage() {
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+save_state() {
+    mkdir -p "$STATE_DIR"
+    printf 'WALLPAPER=%q\nMODE=%q\nSCHEME=%q\n' "$WALLPAPER" "$MODE" "$SCHEME" > "$STATE_FILE"
+}
+
+apply_gtk_mode() {
+    local gtk_theme icon_theme prefer scheme
+    if [ "$MODE" = "light" ]; then
+        gtk_theme="Materia"; icon_theme="Papirus"; prefer="prefer-light"; prefer_flag=0
+    else
+        gtk_theme="Materia-dark"; icon_theme="Papirus-Dark"; prefer="prefer-dark"; prefer_flag=1
+    fi
+    mkdir -p "$HOME_DIR/.config/gtk-3.0"
+    cat > "$HOME_DIR/.config/gtk-3.0/settings.ini" <<EOF
+[Settings]
+gtk-theme-name=$gtk_theme
+gtk-icon-theme-name=$icon_theme
+gtk-font-name=Inter 10
+gtk-cursor-theme-name=Vimix-cursors
+gtk-cursor-theme-size=24
+gtk-application-prefer-dark-theme=$prefer_flag
+gtk-enable-animations=true
+EOF
+    if [ -f "$HOME_DIR/.config/qt6ct/qt6ct.conf" ]; then
+        sed -i "s/^icon_theme=.*/icon_theme=$icon_theme/" "$HOME_DIR/.config/qt6ct/qt6ct.conf"
+    fi
+    if command -v gsettings >/dev/null 2>&1; then
+        gsettings set org.gnome.desktop.interface gtk-theme "$gtk_theme" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface font-name "Inter 10" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface cursor-theme "Vimix-cursors" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface cursor-size 24 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface color-scheme "$prefer" 2>/dev/null || true
+    fi
+}
+
+apply_theme() {
+    if [ ! -f "$WALLPAPER" ]; then
+        echo "erro: wallpaper não encontrado: $WALLPAPER" >&2
+        exit 1
+    fi
+    local real old_link
+    real="$(readlink -f "$WALLPAPER")"
+    old_link="$(readlink "$LINK" 2>/dev/null || true)"
+
+    mkdir -p "$RICE_DIR" "$STATE_DIR"
+
+    # Gera a paleta antes de salvar o estado: se o matugen falhar (imagem
+    # corrompida, esquema inválido etc.), o tema atual fica intacto.
+    ln -sfn "$real" "$LINK"
+    if ! matugen image "$LINK" -m "$MODE" -t "$SCHEME" --prefer saturation -c "$MATUGEN_CONFIG" -q; then
+        if [ -n "$old_link" ]; then
+            ln -sfn "$old_link" "$LINK"
+        else
+            rm -f "$LINK"
+        fi
+        echo "erro: não foi possível gerar o tema a partir de: $real" >&2
+        exit 1
+    fi
+
+    WALLPAPER="$real"
+    save_state
+
+    apply_gtk_mode
+
+    # hyprpaper: aplica o novo wallpaper em todos os monitores.
+    # O hyprpaper 0.8+ exige o nome do monitor no IPC (",caminho" não funciona).
+    if pgrep -x hyprpaper >/dev/null 2>&1; then
+        local mons mon
+        mons="$(hyprctl monitors -j 2>/dev/null | python3 -c 'import json, sys
+try:
+    for m in json.load(sys.stdin):
+        print(m.get("name", ""))
+except Exception:
+    pass' 2>/dev/null || true)"
+        if [ -z "$mons" ]; then
+            mons="$(hyprctl monitors 2>/dev/null | awk '/^Monitor /{print $2}' || true)"
+        fi
+        while IFS= read -r mon; do
+            if [ -n "$mon" ]; then
+                hyprctl hyprpaper wallpaper "$mon,$LINK" >/dev/null 2>&1 || true
+            fi
+        done <<< "$mons"
+    fi
+
+    # reload dos apps
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+    fi
+    pkill -USR1 -x kitty 2>/dev/null || true
+    if command -v qs >/dev/null 2>&1; then
+        qs -c rice ipc call theme reload >/dev/null 2>&1 || true
+    fi
+
+    echo "Tema aplicado: $real (modo=$MODE, esquema=$SCHEME)"
+}
+
+case "${1:-}" in
+    "" )
+        apply_theme
+        ;;
+    -h|--help|help)
+        usage
+        ;;
+    status)
+        printf 'wallpaper=%s\nmodo=%s\nesquema=%s\n' "$(readlink -f "$LINK" 2>/dev/null || echo "$WALLPAPER")" "$MODE" "$SCHEME"
+        ;;
+    toggle)
+        if [ "$MODE" = "dark" ]; then MODE="light"; else MODE="dark"; fi
+        apply_theme
+        ;;
+    mode)
+        case "${2:-}" in
+            dark|light) MODE="$2"; apply_theme ;;
+            *) echo "uso: theme mode <dark|light>" >&2; exit 1 ;;
+        esac
+        ;;
+    scheme)
+        if [ -z "${2:-}" ]; then echo "uso: theme scheme <esquema>" >&2; exit 1; fi
+        SCHEME="$2"; apply_theme
+        ;;
+    *)
+        img="$1"
+        img="${img/#\~/$HOME_DIR}"
+        WALLPAPER="$img"
+        [ -n "${2:-}" ] && MODE="$2"
+        [ -n "${3:-}" ] && SCHEME="$3"
+        if [ "$MODE" != "dark" ] && [ "$MODE" != "light" ]; then
+            echo "erro: modo inválido '$MODE' (use dark ou light)" >&2
+            exit 1
+        fi
+        apply_theme
+        ;;
+esac

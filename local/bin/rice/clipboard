@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Histórico de clipboard (Quickshell + cliphist).
+set -euo pipefail
+
+if ! qs -c rice ipc call clipboard toggle >/dev/null 2>&1; then
+  qs -c rice -d >/dev/null 2>&1 || true
+  sleep 0.6
+  qs -c rice ipc call clipboard toggle >/dev/null 2>&1 || true
+fi

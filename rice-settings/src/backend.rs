@@ -1,0 +1,608 @@
+//! Ações em segundo plano: aplicar tema (script `rice/theme`), recarregar
+//! Hyprland/Quickshell, gerar miniaturas de wallpapers e escanear imagens.
+
+use crate::config::Paths;
+use crate::theme::{Mode, Palette, ThemeState};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+
+pub const THUMB_W: u32 = 384;
+pub const THUMB_H: u32 = 216;
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+
+// ---------------------------------------------------------------------------
+// Processos / serviços
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ServiceStatus {
+    pub hyprland: bool,
+    pub quickshell: bool,
+    pub hyprpaper: bool,
+    pub hypridle: bool,
+    pub polkit: bool,
+    pub cliphist_text: bool,
+    pub cliphist_image: bool,
+}
+
+impl ServiceStatus {
+    pub fn cliphist_ok(&self) -> bool {
+        self.cliphist_text || self.cliphist_image
+    }
+}
+
+/// Lê /proc para saber quais serviços do rice estão rodando (barato, sem spawnar processos).
+pub fn scan_services() -> ServiceStatus {
+    let mut st = ServiceStatus::default();
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return st;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let dir = entry.path();
+        let comm = fs::read_to_string(dir.join("comm")).unwrap_or_default();
+        let comm = comm.trim();
+        match comm {
+            "Hyprland" => st.hyprland = true,
+            "qs" => st.quickshell = true,
+            "hyprpaper" => st.hyprpaper = true,
+            "hypridle" => st.hypridle = true,
+            "hyprpolkitagent" => st.polkit = true,
+            _ => {}
+        }
+        if comm == "wl-paste" {
+            let raw = fs::read(dir.join("cmdline")).unwrap_or_default();
+            let cmdline = String::from_utf8_lossy(&raw).replace('\0', " ");
+            if cmdline.contains("cliphist") {
+                if cmdline.contains("--type text") || cmdline.contains("--type=text") {
+                    st.cliphist_text = true;
+                }
+                if cmdline.contains("--type image") || cmdline.contains("--type=image") {
+                    st.cliphist_image = true;
+                }
+            }
+        }
+    }
+    st
+}
+
+/// Recarrega o Quickshell via IPC. Durante a recarga anterior o IPC responde
+/// `Not ready to accept queries yet.` (com código 0), então tenta de novo por
+/// alguns segundos até o shell aceitar o pedido.
+fn run_shell_reload() -> Result<String, String> {
+    let mut last = String::from("falha no IPC do Quickshell");
+    for attempt in 0..24 {
+        match Command::new("qs")
+            .args(["-c", "rice", "ipc", "call", "theme", "reload"])
+            .output()
+        {
+            Ok(out) => {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                let reply = stdout.trim();
+                if out.status.success() && reply.to_lowercase().contains("reloading") {
+                    return Ok("Quickshell recarregado".to_string());
+                }
+                let not_ready = reply.contains("Not ready to accept queries");
+                if out.status.success() && not_ready {
+                    last = "Quickshell ainda ocupado; tente novamente".to_string();
+                    if attempt < 23 {
+                        thread::sleep(Duration::from_millis(120));
+                        continue;
+                    }
+                    return Err(last);
+                }
+                return Err(concise_failure(&stderr, &stdout, format!("falha no IPC do Quickshell ({})", out.status)));
+            }
+            Err(e) => {
+                last = format!("qs: {}", e);
+                return Err(last);
+            }
+        }
+    }
+    Err(last)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Versions {
+    pub hyprland: String,
+    pub quickshell: String,
+    pub matugen: String,
+    pub app: String,
+}
+
+fn first_version_token(output: &str, program: &str) -> String {
+    let line = output.lines().next().unwrap_or("").trim();
+    if line.is_empty() {
+        return "não encontrado".to_string();
+    }
+    let mut tokens = line.split_whitespace();
+    let first = tokens.next().unwrap_or("");
+    let second = tokens.next().unwrap_or("");
+    if first.eq_ignore_ascii_case(program) && !second.is_empty() {
+        second.to_string()
+    } else {
+        first.to_string()
+    }
+}
+
+fn run_capture(program: &str, args: &[&str]) -> String {
+    match Command::new(program).args(args).output() {
+        Ok(out) => String::from_utf8_lossy(&out.stdout).to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+pub fn gather_versions() -> Versions {
+    Versions {
+        hyprland: first_version_token(&run_capture("hyprctl", &["version"]), "Hyprland"),
+        quickshell: first_version_token(&run_capture("qs", &["--version"]), "Quickshell"),
+        matugen: first_version_token(&run_capture("matugen", &["--version"]), "matugen"),
+        app: env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Worker de comandos (tema, reloads, abrir pastas)
+// ---------------------------------------------------------------------------
+
+pub enum BackendCommand {
+    ApplyTheme {
+        wallpaper: PathBuf,
+        mode: Mode,
+        scheme: String,
+    },
+    ReloadHypr,
+    ReloadShell,
+    OpenPath {
+        path: PathBuf,
+        dir: bool,
+    },
+}
+
+pub enum BackendEvent {
+    ThemeApplied {
+        ok: bool,
+        detail: String,
+        state: ThemeState,
+        palette: Palette,
+    },
+    HyprReloaded {
+        ok: bool,
+        detail: String,
+    },
+    ShellReloaded {
+        ok: bool,
+        detail: String,
+    },
+    OpenDone {
+        ok: bool,
+        detail: String,
+    },
+}
+
+pub struct Backend {
+    tx: Sender<BackendCommand>,
+    rx: Receiver<BackendEvent>,
+}
+
+impl Backend {
+    pub fn new(paths: &Paths) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::channel::<BackendCommand>();
+        let (ev_tx, ev_rx) = mpsc::channel::<BackendEvent>();
+        let worker_paths = paths.clone();
+        thread::Builder::new()
+            .name("rice-backend".to_string())
+            .spawn(move || backend_loop(worker_paths, cmd_rx, ev_tx))
+            .expect("falha ao criar thread do backend");
+        Self {
+            tx: cmd_tx,
+            rx: ev_rx,
+        }
+    }
+
+    pub fn send(&self, cmd: BackendCommand) {
+        let _ = self.tx.send(cmd);
+    }
+
+    pub fn try_recv(&self) -> Option<BackendEvent> {
+        self.rx.try_recv().ok()
+    }
+}
+
+fn backend_loop(paths: Paths, rx: Receiver<BackendCommand>, tx: Sender<BackendEvent>) {
+    while let Ok(first) = rx.recv() {
+        let mut batch = vec![first];
+        while let Ok(next) = rx.try_recv() {
+            batch.push(next);
+        }
+        // Se o usuário clicou vários wallpapers em sequência, aplica só o último.
+        let last_theme = batch
+            .iter()
+            .rposition(|c| matches!(c, BackendCommand::ApplyTheme { .. }));
+        for (idx, cmd) in batch.into_iter().enumerate() {
+            if matches!(cmd, BackendCommand::ApplyTheme { .. }) && Some(idx) != last_theme {
+                continue;
+            }
+            handle_command(&paths, cmd, &tx);
+        }
+    }
+}
+
+fn last_nonempty_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).rev().find(|line| !line.is_empty())
+}
+
+/// Mensagem de erro curta para toasts: última linha útil de stderr/stdout.
+fn concise_failure(stderr: &str, stdout: &str, fallback: String) -> String {
+    last_nonempty_line(stderr)
+        .or_else(|| last_nonempty_line(stdout))
+        .map(|line| line.to_string())
+        .unwrap_or(fallback)
+}
+
+fn handle_command(paths: &Paths, cmd: BackendCommand, tx: &Sender<BackendEvent>) {
+    match cmd {
+        BackendCommand::ApplyTheme {
+            wallpaper,
+            mode,
+            scheme,
+        } => {
+            let result = Command::new(&paths.theme_script)
+                .arg(&wallpaper)
+                .arg(mode.as_str())
+                .arg(&scheme)
+                .output();
+            let (ok, detail) = match result {
+                Ok(out) if out.status.success() => {
+                    let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    (true, msg)
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    let msg = concise_failure(
+                        &err,
+                        &stdout,
+                        format!("o script de tema terminou com {}", out.status),
+                    );
+                    (false, msg)
+                }
+                Err(e) => (
+                    false,
+                    format!(
+                        "falha ao executar {}: {}",
+                        paths.theme_script.display(),
+                        e
+                    ),
+                ),
+            };
+            let state = ThemeState::load(&paths.state_file, &paths.current_link);
+            let palette = Palette::load(&paths.theme_js);
+            let _ = tx.send(BackendEvent::ThemeApplied {
+                ok,
+                detail,
+                state,
+                palette,
+            });
+        }
+        BackendCommand::ReloadHypr => {
+            let (ok, detail) = match Command::new("hyprctl").arg("reload").output() {
+                Ok(out) if out.status.success() => {
+                    let errors = Command::new("hyprctl")
+                        .arg("configerrors")
+                        .output()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                        .unwrap_or_default();
+                    if errors.is_empty() {
+                        (true, "Hyprland recarregado".to_string())
+                    } else {
+                        (false, errors)
+                    }
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    (false, concise_failure(&err, "", "hyprctl reload falhou".into()))
+                }
+                Err(e) => (false, format!("hyprctl: {}", e)),
+            };
+            let _ = tx.send(BackendEvent::HyprReloaded { ok, detail });
+        }
+        BackendCommand::ReloadShell => {
+            let (ok, detail) = match run_shell_reload() {
+                Ok(msg) => (true, msg),
+                Err(msg) => (false, msg),
+            };
+            let _ = tx.send(BackendEvent::ShellReloaded { ok, detail });
+        }
+        BackendCommand::OpenPath { path, dir } => {
+            let result = if dir {
+                Command::new("dolphin")
+                    .arg(&path)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .or_else(|_| {
+                        Command::new("xdg-open")
+                            .arg(&path)
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .spawn()
+                    })
+            } else {
+                Command::new("xdg-open")
+                    .arg(&path)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+            };
+            let (ok, detail) = match result {
+                Ok(_) => (true, format!("Aberto: {}", path.display())),
+                Err(e) => (false, format!("falha ao abrir {}: {}", path.display(), e)),
+            };
+            let _ = tx.send(BackendEvent::OpenDone { ok, detail });
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Miniaturas (pool de workers)
+// ---------------------------------------------------------------------------
+
+pub struct ThumbImage {
+    pub width: usize,
+    pub height: usize,
+    pub rgb: Vec<u8>,
+}
+
+pub enum ThumbEvent {
+    Done {
+        path: PathBuf,
+        result: Result<ThumbImage, String>,
+    },
+}
+
+struct ThumbJob {
+    path: PathBuf,
+    cache_file: PathBuf,
+}
+
+pub struct ThumbPool {
+    tx: Sender<ThumbJob>,
+    rx: Receiver<ThumbEvent>,
+}
+
+impl ThumbPool {
+    pub fn new(workers: usize) -> Self {
+        let (job_tx, job_rx) = mpsc::channel::<ThumbJob>();
+        let (ev_tx, ev_rx) = mpsc::channel::<ThumbEvent>();
+        let shared_rx = Arc::new(Mutex::new(job_rx));
+        for i in 0..workers.max(1) {
+            let rx = Arc::clone(&shared_rx);
+            let ev = ev_tx.clone();
+            let _ = thread::Builder::new()
+                .name(format!("rice-thumbs-{}", i))
+                .spawn(move || loop {
+                    let job = {
+                        let Ok(guard) = rx.lock() else { break };
+                        guard.recv()
+                    };
+                    let Ok(job) = job else { break };
+                    let result = make_thumbnail(&job.path, &job.cache_file);
+                    if ev
+                        .send(ThumbEvent::Done {
+                            path: job.path,
+                            result,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                });
+        }
+        Self {
+            tx: job_tx,
+            rx: ev_rx,
+        }
+    }
+
+    pub fn request(&self, path: PathBuf, cache_file: PathBuf) {
+        let _ = self.tx.send(ThumbJob { path, cache_file });
+    }
+
+    pub fn try_recv(&self) -> Option<ThumbEvent> {
+        self.rx.try_recv().ok()
+    }
+}
+
+/// Nome de cache estável baseado em caminho + mtime + tamanho (FNV-1a 64).
+pub fn thumb_cache_file(thumbs_dir: &Path, path: &Path) -> PathBuf {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut mix = |bytes: &[u8]| {
+        for b in bytes {
+            hash ^= *b as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    };
+    mix(format!("v2-{}x{}-", THUMB_W, THUMB_H).as_bytes());
+    mix(path.to_string_lossy().as_bytes());
+    if let Ok(meta) = fs::metadata(path) {
+        mix(&meta.len().to_le_bytes());
+        if let Ok(modified) = meta.modified() {
+            if let Ok(dur) = modified.duration_since(UNIX_EPOCH) {
+                mix(&dur.as_secs().to_le_bytes());
+                mix(&dur.subsec_nanos().to_le_bytes());
+            }
+        }
+    }
+    thumbs_dir.join(format!("{:016x}.png", hash))
+}
+
+fn load_rgb_thumb(img: &image::DynamicImage) -> ThumbImage {
+    let rgb = img.to_rgb8();
+    ThumbImage {
+        width: rgb.width() as usize,
+        height: rgb.height() as usize,
+        rgb: rgb.into_raw(),
+    }
+}
+
+fn make_thumbnail(path: &Path, cache_file: &Path) -> Result<ThumbImage, String> {
+    // 1) tenta o cache
+    if cache_file.exists() {
+        if let Ok(img) = image::open(cache_file) {
+            if img.width() == THUMB_W && img.height() == THUMB_H {
+                return Ok(load_rgb_thumb(&img));
+            }
+        }
+        let _ = fs::remove_file(cache_file);
+    }
+
+    // 2) gera a partir do original
+    let img = image::open(path).map_err(|e| format!("não foi possível abrir a imagem: {}", e))?;
+    let (w, h) = (img.width().max(1), img.height().max(1));
+    let target_ratio = THUMB_W as f32 / THUMB_H as f32;
+    let src_ratio = w as f32 / h as f32;
+    let (cw, ch) = if src_ratio > target_ratio {
+        (((h as f32) * target_ratio).round() as u32, h)
+    } else {
+        (w, ((w as f32) / target_ratio).round() as u32)
+    };
+    let cw = cw.clamp(1, w);
+    let ch = ch.clamp(1, h);
+    let x = (w - cw) / 2;
+    let y = (h - ch) / 2;
+    let cropped = img.crop_imm(x, y, cw, ch);
+    let resized = cropped.resize_exact(THUMB_W, THUMB_H, image::imageops::FilterType::Triangle);
+    let rgb = resized.to_rgb8();
+
+    if let Some(parent) = cache_file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = rgb.save(cache_file);
+
+    Ok(ThumbImage {
+        width: rgb.width() as usize,
+        height: rgb.height() as usize,
+        rgb: rgb.into_raw(),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Varredura de wallpapers
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct WallpaperEntry {
+    pub path: PathBuf,
+    pub canonical: PathBuf,
+    pub name: String,
+    pub folder: PathBuf,
+    pub size: u64,
+    pub modified: SystemTime,
+    pub dimensions: Option<(u32, u32)>,
+}
+
+pub fn canonical_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn scan_wallpapers(folders: &[PathBuf]) -> Vec<WallpaperEntry> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    for folder in folders {
+        if !folder.is_dir() {
+            continue;
+        }
+        walk_folder(folder, folder, 0, &mut seen, &mut out);
+    }
+    out.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    out
+}
+
+fn walk_folder(
+    root: &Path,
+    dir: &Path,
+    depth: u32,
+    seen: &mut HashSet<PathBuf>,
+    out: &mut Vec<WallpaperEntry>,
+) {
+    if depth > 4 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file_name = entry.file_name();
+        let name_str = file_name.to_string_lossy();
+        if name_str.starts_with('.') {
+            continue;
+        }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_dir() {
+            if matches!(name_str.as_ref(), "node_modules" | "target" | "__pycache__") {
+                continue;
+            }
+            walk_folder(root, &path, depth + 1, seen, out);
+            continue;
+        }
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+            continue;
+        }
+        let canonical = canonical_path(&path);
+        if !seen.insert(canonical.clone()) {
+            continue;
+        }
+        let meta = entry.metadata().ok();
+        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let modified = meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .unwrap_or(UNIX_EPOCH);
+        let dimensions = image::image_dimensions(&path).ok();
+        out.push(WallpaperEntry {
+            name: name_str.to_string(),
+            path,
+            canonical,
+            folder: root.to_path_buf(),
+            size,
+            modified,
+            dimensions,
+        });
+    }
+}
+
+pub fn format_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{} KB", (bytes / 1024).max(1))
+    }
+}
