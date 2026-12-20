@@ -164,10 +164,10 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: Config.launcherTopMargin
-        radius: 18
-        color: Utils.alpha(Theme.surfaceContainerHigh, 0.98)
+        radius: 20
+        color: Utils.alpha(Theme.surfaceContainerHigh, 0.90)
         border.width: 1
-        border.color: Utils.alpha(Theme.primary, 0.35)
+        border.color: Utils.alpha(Theme.primary, 0.4)
         opacity: root.reveal
         scale: 0.97 + 0.03 * root.reveal
 
@@ -175,6 +175,19 @@ PanelWindow {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
             onWheel: (w) => {}
+        }
+
+        // brilho sutil na borda superior (efeito de vidro)
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: 1
+            anchors.leftMargin: 18
+            anchors.rightMargin: 18
+            height: 1
+            radius: 1
+            color: Utils.alpha(Theme.onSurface, 0.07)
         }
 
         Column {
@@ -296,19 +309,33 @@ PanelWindow {
                         anchors.rightMargin: 12
                         spacing: 12
 
-                        Image {
+                        Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 30
-                            height: 30
-                            sourceSize.width: 32
-                            sourceSize.height: 32
-                            smooth: true
-                            source: root.iconFor(rowItem.modelData.entry)
+                            width: 38
+                            height: 38
+                            radius: 11
+                            color: rowItem.isSelected
+                                ? Utils.alpha(Theme.onPrimaryContainer, 0.12)
+                                : Utils.alpha(Theme.surfaceContainerHighest, 0.55)
+                            border.width: 1
+                            border.color: rowItem.isSelected
+                                ? Utils.alpha(Theme.onPrimaryContainer, 0.18)
+                                : Utils.alpha(Theme.outlineVariant, 0.35)
+
+                            Image {
+                                anchors.centerIn: parent
+                                width: 26
+                                height: 26
+                                sourceSize.width: 32
+                                sourceSize.height: 32
+                                smooth: true
+                                source: root.iconFor(rowItem.modelData.entry)
+                            }
                         }
 
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 60
+                            width: parent.width - 50
                             spacing: 2
 
                             Text {
@@ -347,31 +374,109 @@ PanelWindow {
             // Sem resultados
             Item {
                 width: parent.width
-                height: root.results.length === 0 ? 64 : 0
+                height: root.results.length === 0 ? 84 : 0
                 visible: root.results.length === 0
 
-                Text {
+                Column {
                     anchors.centerIn: parent
-                    text: "Nenhum aplicativo encontrado"
-                    font.family: Config.fontFamily
-                    font.pixelSize: 13
-                    color: Utils.alpha(Theme.onSurfaceVariant, 0.85)
+                    spacing: 6
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "󰍉"
+                        font.family: Config.iconFontFamily
+                        font.pixelSize: 26
+                        color: Utils.alpha(Theme.onSurfaceVariant, 0.5)
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Nenhum aplicativo encontrado"
+                        font.family: Config.fontFamily
+                        font.pixelSize: 13
+                        color: Utils.alpha(Theme.onSurfaceVariant, 0.85)
+                    }
                 }
             }
 
-            // Rodapé com dicas
+            // Rodapé com dicas de teclado
             Item {
                 width: parent.width
-                height: 20
+                height: 22
 
-                Text {
+                Row {
                     anchors.left: parent.left
                     anchors.leftMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "↑↓ navegar   ↵ abrir   esc fechar"
-                    font.family: Config.fontFamily
-                    font.pixelSize: 11
-                    color: Utils.alpha(Theme.onSurfaceVariant, 0.65)
+                    spacing: 5
+
+                    Rectangle {
+                        y: 2
+                        width: 28; height: 18; radius: 5
+                        color: Utils.alpha(Theme.surfaceContainerHighest, 0.75)
+                        border.width: 1
+                        border.color: Utils.alpha(Theme.outlineVariant, 0.5)
+                        Text {
+                            anchors.centerIn: parent
+                            text: "↑↓"
+                            font.family: Config.fontFamily
+                            font.pixelSize: 10
+                            color: Utils.alpha(Theme.onSurfaceVariant, 0.95)
+                        }
+                    }
+                    Text {
+                        y: 2; height: 18
+                        verticalAlignment: Text.AlignVCenter
+                        text: "navegar"
+                        font.family: Config.fontFamily
+                        font.pixelSize: 11
+                        color: Utils.alpha(Theme.onSurfaceVariant, 0.7)
+                    }
+                    Item { width: 4; height: 1 }
+                    Rectangle {
+                        y: 2
+                        width: 22; height: 18; radius: 5
+                        color: Utils.alpha(Theme.surfaceContainerHighest, 0.75)
+                        border.width: 1
+                        border.color: Utils.alpha(Theme.outlineVariant, 0.5)
+                        Text {
+                            anchors.centerIn: parent
+                            text: "↵"
+                            font.family: Config.fontFamily
+                            font.pixelSize: 10
+                            color: Utils.alpha(Theme.onSurfaceVariant, 0.95)
+                        }
+                    }
+                    Text {
+                        y: 2; height: 18
+                        verticalAlignment: Text.AlignVCenter
+                        text: "abrir"
+                        font.family: Config.fontFamily
+                        font.pixelSize: 11
+                        color: Utils.alpha(Theme.onSurfaceVariant, 0.7)
+                    }
+                    Item { width: 4; height: 1 }
+                    Rectangle {
+                        y: 2
+                        width: 30; height: 18; radius: 5
+                        color: Utils.alpha(Theme.surfaceContainerHighest, 0.75)
+                        border.width: 1
+                        border.color: Utils.alpha(Theme.outlineVariant, 0.5)
+                        Text {
+                            anchors.centerIn: parent
+                            text: "esc"
+                            font.family: Config.fontFamily
+                            font.pixelSize: 10
+                            color: Utils.alpha(Theme.onSurfaceVariant, 0.95)
+                        }
+                    }
+                    Text {
+                        y: 2; height: 18
+                        verticalAlignment: Text.AlignVCenter
+                        text: "fechar"
+                        font.family: Config.fontFamily
+                        font.pixelSize: 11
+                        color: Utils.alpha(Theme.onSurfaceVariant, 0.7)
+                    }
                 }
                 Text {
                     anchors.right: parent.right

@@ -86,7 +86,7 @@ PanelWindow {
         width: Config.osdWidth
         height: Config.osdHeight
         radius: Config.osdHeight / 2
-        color: Utils.alpha(Theme.surfaceContainerHigh, 0.97)
+        color: Utils.alpha(Theme.surfaceContainerHigh, 0.90)
         border.width: 1
         border.color: Utils.alpha(Theme.outlineVariant, 0.6)
 

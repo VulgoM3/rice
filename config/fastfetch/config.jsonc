@@ -1,0 +1,70 @@
+// GERADO AUTOMATICAMENTE pelo matugen (template: fastfetch.jsonc). NÃO EDITE À MÃO.
+// Aplicar tema: ~/.local/bin/rice/theme <wallpaper> [dark|light] [esquema]
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+  "logo": {
+    "type": "builtin",
+    "source": "arch",
+    "padding": { "top": 1, "left": 2, "right": 5 },
+    "color": {
+      "1": "#c5c0ff",
+      "2": "#e0b9ed"
+    }
+  },
+  "display": {
+    "separator": "  ",
+    "key": { "width": 17 },
+    "color": {
+      "keys": "#c5c0ff",
+      "title": "#c5c0ff",
+      "output": "#e5e0ef",
+      "separator": "#928f9c"
+    },
+    "percent": {
+      "color": {
+        "green": "#c5c0ff",
+        "yellow": "#e0b9ed"
+      }
+    }
+  },
+  "modules": [
+    {
+      "type": "title",
+      "color": {
+        "user": "#c5c0ff",
+        "host": "#e0b9ed",
+        "at": "#c8c4d3"
+      }
+    },
+    {
+      "type": "custom",
+      "format": "  ─────────────────────────────────"
+    },
+    { "type": "os", "key": "󰣇  SO", "keyColor": "#c5c0ff" },
+    { "type": "kernel", "key": "󰌽  Kernel", "keyColor": "#c5c0ff" },
+    { "type": "uptime", "key": "󰅐  Uptime", "keyColor": "#c5c0ff" },
+    { "type": "packages", "key": "󰏗  Pacotes", "keyColor": "#c5c0ff" },
+    { "type": "shell", "key": "󰞷  Shell", "keyColor": "#c5c0ff" },
+    { "type": "terminal", "key": "󱆃  Terminal", "keyColor": "#c5c0ff" },
+    { "type": "display", "key": "󰍹  Tela", "keyColor": "#e0b9ed", "format": "{1}x{2} @ {3}Hz" },
+    { "type": "wm", "key": "󰖲  WM", "keyColor": "#e0b9ed", "format": "{2}" },
+    { "type": "cpu", "key": "󰻠  CPU", "keyColor": "#d0bfe7" },
+    { "type": "gpu", "key": "󰢮  GPU", "keyColor": "#d0bfe7" },
+    {
+      "type": "memory",
+      "key": "󰍛  Memória",
+      "keyColor": "#d0bfe7",
+      "format": "{1} / {2} ({3})"
+    },
+    {
+      "type": "disk",
+      "key": "󰋊  Disco",
+      "keyColor": "#d0bfe7",
+      "folders": "/",
+      "format": "{1} / {2} ({3})"
+    },
+    { "type": "localip", "key": "󰖟  IP local", "keyColor": "#c5c0ff" },
+    "break",
+    { "type": "colors", "symbol": "circle", "paddingLeft": 2 }
+  ]
+}

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Tema do rice: wallpaper + paleta Material You (matugen) + reload dos apps.
+# Tematiza Hyprland, Quickshell, kitty, waybar, wofi, btop, fastfetch, starship,
+# fzf, hyprlock, GTK 3/4 e Qt (qt6ct).
 #
 # Uso:
 #   theme                                  reaplica o tema salvo
@@ -79,7 +81,9 @@ apply_theme() {
     real="$(readlink -f "$WALLPAPER")"
     old_link="$(readlink "$LINK" 2>/dev/null || true)"
 
-    mkdir -p "$RICE_DIR" "$STATE_DIR"
+    mkdir -p "$RICE_DIR" "$STATE_DIR" \
+        "$HOME_DIR/.config/fastfetch" "$HOME_DIR/.config/btop/themes" \
+        "$HOME_DIR/.config/waybar" "$HOME_DIR/.config/wofi"
 
     # Gera a paleta antes de salvar o estado: se o matugen falhar (imagem
     # corrompida, esquema inválido etc.), o tema atual fica intacto.
@@ -124,6 +128,9 @@ except Exception:
         hyprctl reload >/dev/null 2>&1 || true
     fi
     pkill -USR1 -x kitty 2>/dev/null || true
+    if pgrep -x waybar >/dev/null 2>&1; then
+        pkill -USR2 -x waybar 2>/dev/null || true
+    fi
     if command -v qs >/dev/null 2>&1; then
         qs -c rice ipc call theme reload >/dev/null 2>&1 || true
     fi

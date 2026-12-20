@@ -1,0 +1,35 @@
+# GERADO AUTOMATICAMENTE pelo matugen (template: starship.toml). NÃO EDITE À MÃO.
+# Aplicar tema: ~/.local/bin/rice/theme <wallpaper> [dark|light] [esquema]
+# Prompt do Starship (bash): diretório, git, duração de comando e caractere.
+add_newline = false
+format = "$directory$git_branch$git_status$cmd_duration$character"
+
+[directory]
+style = "bold {{colors.primary.default.hex}}"
+format = "[󰉋 $path]($style) "
+truncation_length = 3
+truncation_symbol = "…/"
+home_symbol = "~"
+
+[git_branch]
+style = "{{colors.tertiary.default.hex}}"
+symbol = "󰘬 "
+format = "on [$symbol$branch]($style) "
+
+[git_status]
+style = "{{colors.secondary.default.hex}}"
+format = "([$all_status$ahead_behind]($style)) "
+
+[cmd_duration]
+min_time = 1500
+style = "{{colors.on_surface_variant.default.hex}}"
+format = "󰔛 $duration "
+show_milliseconds = false
+
+[character]
+success_symbol = "[❯](bold {{colors.primary.default.hex}})"
+error_symbol = "[❯](bold {{colors.error.default.hex}})"
+vimcmd_symbol = "[❮](bold {{colors.tertiary.default.hex}})"
+vimcmd_replace_one_symbol = "[❮](bold {{colors.secondary.default.hex}})"
+vimcmd_replace_symbol = "[❮](bold {{colors.secondary.default.hex}})"
+vimcmd_visual_symbol = "[❮](bold {{colors.tertiary.default.hex}})"

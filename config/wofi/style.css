@@ -1,0 +1,74 @@
+/* GERADO AUTOMATICAMENTE pelo matugen (template: wofi-style.css). NÃO EDITE À MÃO.
+ * Aplicar tema: ~/.local/bin/rice/theme <wallpaper> [dark|light] [esquema]
+ * O launcher padrão do rice é o do Quickshell (SUPER + R); o wofi fica como
+ * alternativa tematizado com a mesma paleta. */
+
+* {
+    font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+    font-size: 14px;
+}
+
+window {
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(197, 192, 255, 0.35);
+    border-radius: 20px;
+    background-color: rgba(42, 41, 52, 0.94);
+}
+
+#outer-box {
+    margin: 0;
+    padding: 0;
+    background-color: transparent;
+}
+
+#input {
+    margin: 14px 14px 6px 14px;
+    padding: 10px 14px;
+    border: 1px solid rgba(71, 69, 81, 0.55);
+    border-radius: 12px;
+    background-color: rgba(53, 51, 63, 0.9);
+    color: #e5e0ef;
+    font-size: 15px;
+}
+
+#input:focus {
+    border: 1px solid rgba(197, 192, 255, 0.75);
+}
+
+#input image {
+    color: #c5c0ff;
+}
+
+#scroll {
+    margin: 0;
+}
+
+#inner-box {
+    margin: 6px 10px 12px 10px;
+    background-color: transparent;
+}
+
+#entry {
+    padding: 7px 10px;
+    margin: 2px 0;
+    border-radius: 11px;
+    background-color: transparent;
+}
+
+#entry image {
+    margin-right: 8px;
+}
+
+#entry:selected {
+    background-color: rgba(56, 0, 224, 0.92);
+}
+
+#text {
+    color: #e5e0ef;
+}
+
+#text:selected {
+    color: #e4dfff;
+    font-weight: bold;
+}

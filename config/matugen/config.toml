@@ -1,5 +1,6 @@
 # Config do matugen — gera a paleta Material You a partir do wallpaper
-# e escreve os arquivos de tema dos apps (Hyprland, Quickshell, kitty, hyprlock, GTK).
+# e escreve os arquivos de tema dos apps (Hyprland, Quickshell, kitty, waybar,
+# wofi, btop, fastfetch, starship, fzf, hyprlock, GTK, Qt).
 # Normalmente você não roda matugen direto: use ~/.local/bin/rice/theme
 
 [config]
@@ -32,3 +33,27 @@ output_path = "__HOME__/.config/gtk-4.0/gtk.css"
 [templates.qt6ct_colors]
 input_path = "__HOME__/.config/matugen/templates/qt6ct-colors.conf"
 output_path = "__HOME__/.config/qt6ct/colors/rice.conf"
+
+[templates.fastfetch]
+input_path = "__HOME__/.config/matugen/templates/fastfetch.jsonc"
+output_path = "__HOME__/.config/fastfetch/config.jsonc"
+
+[templates.btop]
+input_path = "__HOME__/.config/matugen/templates/btop.theme"
+output_path = "__HOME__/.config/btop/themes/rice.theme"
+
+[templates.waybar]
+input_path = "__HOME__/.config/matugen/templates/waybar-style.css"
+output_path = "__HOME__/.config/waybar/style.css"
+
+[templates.wofi]
+input_path = "__HOME__/.config/matugen/templates/wofi-style.css"
+output_path = "__HOME__/.config/wofi/style.css"
+
+[templates.starship]
+input_path = "__HOME__/.config/matugen/templates/starship.toml"
+output_path = "__HOME__/.config/starship.toml"
+
+[templates.fzf]
+input_path = "__HOME__/.config/matugen/templates/fzf.sh"
+output_path = "__HOME__/.config/rice/fzf.sh"

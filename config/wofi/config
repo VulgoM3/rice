@@ -1,0 +1,21 @@
+# Wofi — alternativa opcional ao launcher do Quickshell (SUPER + R).
+# O tema visual (style.css) é gerado pelo matugen via ~/.local/bin/rice/theme.
+# Para experimentar: wofi --show drun
+width=560
+height=420
+location=center
+show=drun
+prompt=Buscar aplicativos...
+filter_rate=100
+allow_images=true
+image_size=28
+allow_markup=false
+no_actions=true
+halign=fill
+orientation=vertical
+content_halign=fill
+insensitive=true
+matching=fuzzy
+columns=1
+fixed_num_lines=false
+hide_scroll=true

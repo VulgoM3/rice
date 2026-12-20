@@ -190,6 +190,19 @@ PanelWindow {
         border.width: 1
         border.color: Utils.alpha(Theme.outlineVariant, 0.55)
 
+        // brilho sutil na borda superior (efeito de vidro)
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: 1
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            height: 1
+            radius: 1
+            color: Utils.alpha(Theme.onSurface, 0.06)
+        }
+
         // ================= ESQUERDA =================
         Row {
             id: leftRow

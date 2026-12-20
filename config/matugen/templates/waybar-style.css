@@ -1,0 +1,159 @@
+/* GERADO AUTOMATICAMENTE pelo matugen (template: waybar-style.css). NÃO EDITE À MÃO.
+ * Aplicar tema: ~/.local/bin/rice/theme <wallpaper> [dark|light] [esquema]
+ * Visual: ilhas de vidro (esquerda/centro/direita) no mesmo estilo da barra do Quickshell. */
+
+* {
+    font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    border: none;
+    border-radius: 0;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+}
+
+window#waybar {
+    background: transparent;
+    color: {{colors.on_surface.default.hex}};
+}
+
+window#waybar.hidden {
+    opacity: 0.2;
+}
+
+.modules-left,
+.modules-center,
+.modules-right {
+    background-color: rgba({{colors.surface_container.default.red}}, {{colors.surface_container.default.green}}, {{colors.surface_container.default.blue}}, 0.94);
+    border: 1px solid rgba({{colors.outline_variant.default.red}}, {{colors.outline_variant.default.green}}, {{colors.outline_variant.default.blue}}, 0.55);
+    border-radius: 14px;
+    padding: 0 8px;
+}
+
+/* ---------- Esquerda: launcher + workspaces + janela ---------- */
+#custom-launcher {
+    color: {{colors.primary.default.hex}};
+    font-family: "JetBrainsMono Nerd Font";
+    font-size: 17px;
+    padding: 0 10px 0 6px;
+    border-radius: 9px;
+}
+
+#custom-launcher:hover {
+    background-color: rgba({{colors.primary.default.red}}, {{colors.primary.default.green}}, {{colors.primary.default.blue}}, 0.14);
+}
+
+#workspaces {
+    padding: 0 2px;
+}
+
+#workspaces button {
+    padding: 4px 9px;
+    margin: 5px 1px;
+    min-width: 14px;
+    border-radius: 9px;
+    background-color: transparent;
+    color: rgba({{colors.on_surface_variant.default.red}}, {{colors.on_surface_variant.default.green}}, {{colors.on_surface_variant.default.blue}}, 0.85);
+    font-weight: 500;
+}
+
+#workspaces button.occupied {
+    background-color: rgba({{colors.surface_container_highest.default.red}}, {{colors.surface_container_highest.default.green}}, {{colors.surface_container_highest.default.blue}}, 0.75);
+    color: {{colors.on_surface.default.hex}};
+}
+
+#workspaces button:hover {
+    background-color: rgba({{colors.primary.default.red}}, {{colors.primary.default.green}}, {{colors.primary.default.blue}}, 0.16);
+    color: {{colors.primary.default.hex}};
+}
+
+#workspaces button.active {
+    background-color: rgba({{colors.primary_container.default.red}}, {{colors.primary_container.default.green}}, {{colors.primary_container.default.blue}}, 0.95);
+    color: {{colors.on_primary_container.default.hex}};
+    font-weight: bold;
+}
+
+#workspaces button.urgent {
+    color: {{colors.error.default.hex}};
+    background-color: rgba({{colors.error.default.red}}, {{colors.error.default.green}}, {{colors.error.default.blue}}, 0.16);
+}
+
+#window {
+    color: rgba({{colors.on_surface_variant.default.red}}, {{colors.on_surface_variant.default.green}}, {{colors.on_surface_variant.default.blue}}, 0.92);
+    padding: 0 8px 0 4px;
+}
+
+/* ---------- Centro: relógio ---------- */
+#clock {
+    color: {{colors.primary.default.hex}};
+    font-weight: bold;
+    font-size: 14px;
+    padding: 0 12px;
+}
+
+/* ---------- Direita: bandeja, rede, bluetooth, volume, sistema e energia ---------- */
+#tray,
+#network,
+#bluetooth,
+#pulseaudio,
+#cpu,
+#memory,
+#custom-power {
+    padding: 0 9px;
+    margin: 4px 0;
+    border-radius: 9px;
+    color: {{colors.on_surface.default.hex}};
+}
+
+#tray {
+    padding: 0 6px;
+}
+
+#tray menu {
+    background-color: {{colors.surface_container_high.default.hex}};
+    color: {{colors.on_surface.default.hex}};
+    border-radius: 10px;
+}
+
+#network:hover,
+#bluetooth:hover,
+#pulseaudio:hover,
+#cpu:hover,
+#memory:hover {
+    background-color: rgba({{colors.primary.default.red}}, {{colors.primary.default.green}}, {{colors.primary.default.blue}}, 0.14);
+    color: {{colors.primary.default.hex}};
+}
+
+#pulseaudio.muted,
+#network.disconnected,
+#bluetooth.disabled,
+#bluetooth.off,
+#bluetooth.no-controller {
+    color: {{colors.outline.default.hex}};
+}
+
+#cpu {
+    margin-left: 4px;
+}
+
+#custom-power {
+    color: {{colors.on_surface_variant.default.hex}};
+    padding: 0 10px 0 8px;
+}
+
+#custom-power:hover {
+    background-color: rgba({{colors.error.default.red}}, {{colors.error.default.green}}, {{colors.error.default.blue}}, 0.16);
+    color: {{colors.error.default.hex}};
+}
+
+tooltip {
+    background-color: rgba({{colors.surface_container_high.default.red}}, {{colors.surface_container_high.default.green}}, {{colors.surface_container_high.default.blue}}, 0.96);
+    border: 1px solid rgba({{colors.primary.default.red}}, {{colors.primary.default.green}}, {{colors.primary.default.blue}}, 0.35);
+    border-radius: 10px;
+}
+
+tooltip label {
+    color: {{colors.on_surface.default.hex}};
+    padding: 4px 6px;
+}

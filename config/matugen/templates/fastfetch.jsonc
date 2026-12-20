@@ -1,0 +1,70 @@
+// GERADO AUTOMATICAMENTE pelo matugen (template: fastfetch.jsonc). NÃO EDITE À MÃO.
+// Aplicar tema: ~/.local/bin/rice/theme <wallpaper> [dark|light] [esquema]
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+  "logo": {
+    "type": "builtin",
+    "source": "arch",
+    "padding": { "top": 1, "left": 2, "right": 5 },
+    "color": {
+      "1": "{{colors.primary.default.hex}}",
+      "2": "{{colors.tertiary.default.hex}}"
+    }
+  },
+  "display": {
+    "separator": "  ",
+    "key": { "width": 17 },
+    "color": {
+      "keys": "{{colors.primary.default.hex}}",
+      "title": "{{colors.primary.default.hex}}",
+      "output": "{{colors.on_surface.default.hex}}",
+      "separator": "{{colors.outline.default.hex}}"
+    },
+    "percent": {
+      "color": {
+        "green": "{{colors.primary.default.hex}}",
+        "yellow": "{{colors.tertiary.default.hex}}"
+      }
+    }
+  },
+  "modules": [
+    {
+      "type": "title",
+      "color": {
+        "user": "{{colors.primary.default.hex}}",
+        "host": "{{colors.tertiary.default.hex}}",
+        "at": "{{colors.on_surface_variant.default.hex}}"
+      }
+    },
+    {
+      "type": "custom",
+      "format": "  ─────────────────────────────────"
+    },
+    { "type": "os", "key": "󰣇  SO", "keyColor": "{{colors.primary.default.hex}}" },
+    { "type": "kernel", "key": "󰌽  Kernel", "keyColor": "{{colors.primary.default.hex}}" },
+    { "type": "uptime", "key": "󰅐  Uptime", "keyColor": "{{colors.primary.default.hex}}" },
+    { "type": "packages", "key": "󰏗  Pacotes", "keyColor": "{{colors.primary.default.hex}}" },
+    { "type": "shell", "key": "󰞷  Shell", "keyColor": "{{colors.primary.default.hex}}" },
+    { "type": "terminal", "key": "󱆃  Terminal", "keyColor": "{{colors.primary.default.hex}}" },
+    { "type": "display", "key": "󰍹  Tela", "keyColor": "{{colors.tertiary.default.hex}}", "format": "{1}x{2} @ {3}Hz" },
+    { "type": "wm", "key": "󰖲  WM", "keyColor": "{{colors.tertiary.default.hex}}", "format": "{2}" },
+    { "type": "cpu", "key": "󰻠  CPU", "keyColor": "{{colors.secondary.default.hex}}" },
+    { "type": "gpu", "key": "󰢮  GPU", "keyColor": "{{colors.secondary.default.hex}}" },
+    {
+      "type": "memory",
+      "key": "󰍛  Memória",
+      "keyColor": "{{colors.secondary.default.hex}}",
+      "format": "{1} / {2} ({3})"
+    },
+    {
+      "type": "disk",
+      "key": "󰋊  Disco",
+      "keyColor": "{{colors.secondary.default.hex}}",
+      "folders": "/",
+      "format": "{1} / {2} ({3})"
+    },
+    { "type": "localip", "key": "󰖟  IP local", "keyColor": "{{colors.primary.default.hex}}" },
+    "break",
+    { "type": "colors", "symbol": "circle", "paddingLeft": 2 }
+  ]
+}

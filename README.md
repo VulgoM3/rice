@@ -19,11 +19,25 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
 
 - **Tema em tempo real** — wallpaper + modo (`dark`/`light`) + esquema de cores
   (10 esquemas Material You) via `~/.local/bin/rice/theme` (matugen), aplicado em
-  Hyprland, Quickshell, kitty, hyprlock, GTK 3/4 e Qt (qt6ct).
-- **Quickshell** (`qs -c rice`) — barra superior, workspaces, janela ativa, mídia
-  (MPRIS), relógio, bandeja, rede, Bluetooth, volume, CPU/RAM, notificações
-  (toasts + central), launcher fuzzy, histórico de clipboard, OSD de volume e
-  menu de energia.
+  Hyprland, Quickshell, kitty, waybar, wofi, btop, fastfetch, Starship, fzf,
+  hyprlock, GTK 3/4 e Qt (qt6ct).
+- **Quickshell** (`qs -c rice`) — barra superior flutuante com blur (efeito de
+  vidro), workspaces, janela ativa, mídia (MPRIS), relógio, bandeja, rede,
+  Bluetooth, volume, CPU/RAM, notificações (toasts + central), launcher fuzzy
+  com ícones e dicas de teclado, histórico de clipboard, OSD de volume e menu de
+  energia.
+- **Terminal e shell** — **fastfetch** personalizado (logo Arch + informações do
+  sistema nas cores do tema), prompt **Starship**, aliases modernos (`eza`,
+  `bat`, `zoxide`, `fzf`, `fd`), **btop** com tema do matugen e **kitty**
+  ajustado (abas powerline, cursor beam, transparência). Tudo carregado pelo
+  `~/.bashrc` via `~/.config/rice/shell.sh`.
+- **Alternativas waybar/wofi** — configs completas e tematizadas de **waybar**
+  (ilhas de vidro, workspaces, janela ativa, relógio, bandeja, rede, Bluetooth,
+  volume, CPU/RAM e energia) e **wofi** (busca fuzzy com ícones) para quem
+  preferir trocar a barra/launcher do Quickshell; já instaladas e prontas.
+- **Blur dos painéis** — regras `hl.layer_rule()` em `rules.lua` dão efeito de
+  vidro à barra, launcher, clipboard, menu de energia, notificações e OSD do
+  Quickshell (respeitando o perfil de performance: sem blur em `max`).
 - **Rice Settings** (`rice-settings`) — gerenciador completo: Início, Aparência,
   Wallpaper, **Atalhos**, Barra & Shell, Hyprland (incluindo **resolução dos
   monitores**) e Sistema.
@@ -85,19 +99,23 @@ cd rice
 1. **Dependências** — no Arch Linux, verifica os pacotes necessários e instala
    os ausentes com `sudo pacman -S --needed` (Hyprland, hyprpaper, hypridle,
    hyprlock, hyprpolkitagent, hyprpicker, xdg-desktop-portal-hyprland,
-   Quickshell, matugen, kitty, dolphin, qt6ct, temas GTK/ícones/cursores,
-   fontes Inter e JetBrainsMono Nerd Font, cliphist, wl-clipboard, grim, slurp,
-   swappy, brightnessctl, playerctl, PipeWire/WirePlumber, polkit,
-   NetworkManager, BlueZ, python, curl, lua, uwsm). Para compilar do código,
-   instala também `rust` e `base-devel` se faltarem.
+   Quickshell, matugen, kitty, fastfetch, btop, starship, eza, zoxide, bat, fzf,
+   fd, waybar, wofi, dolphin, qt6ct, temas GTK/ícones/cursores, fontes Inter e
+   JetBrainsMono Nerd Font, cliphist, wl-clipboard, grim, slurp, swappy,
+   brightnessctl, playerctl, PipeWire/WirePlumber, polkit, NetworkManager, BlueZ,
+   python, curl, lua, uwsm). Para compilar do código, instala também `rust` e
+   `base-devel` se faltarem.
 2. **Backup** — salva as configurações atuais em
    `~/.local/state/rice/backups/pre-install-<data>.tar.gz` antes de sobrescrever.
 3. **Configurações** — instala `hypr/`, `quickshell/rice/`, `matugen/`, `kitty/`,
-   `gtk-3.0/`, `gtk-4.0/` e `qt6ct/` em `~/.config/`, substituindo o placeholder
+   `gtk-3.0/`, `gtk-4.0/`, `qt6ct/`, `fastfetch/`, `btop/`, `waybar/`, `wofi/`,
+   `rice/` e `starship.toml` em `~/.config/`, substituindo o placeholder
    `__HOME__` pelo seu `$HOME` real.
 4. **Scripts** — instala `theme`, `launcher`, `clipboard`, `notifications`,
-   `powermenu` e `screenshot` em `~/.local/bin/rice/` e garante `~/.local/bin`
-   no `PATH` do bash/zsh.
+   `powermenu` e `screenshot` em `~/.local/bin/rice/`, garante `~/.local/bin` no
+   `PATH` do bash/zsh e adiciona o bloco `# >>> rice: shell >>>` no `~/.bashrc`
+   (carrega `~/.config/rice/shell.sh`: fastfetch, Starship, aliases, zoxide e
+   fzf).
 5. **Wallpaper padrão** — copia `assets/wallpaper.png` para
    `~/Pictures/wallpaper.png` somente se ainda não existir um wallpaper ali.
 6. **Apps Rust** — compila `rice-settings` e `rice-wallpaper` (release) com
@@ -144,6 +162,50 @@ Exemplos:
   ~/.local/bin/rice/theme toggle
   ~/.local/bin/rice/theme status
   ```
+
+  Todos os apps (Quickshell, kitty, waybar, wofi, btop, fastfetch, Starship,
+  fzf, GTK, Qt) leem os arquivos gerados pelo matugen — ao trocar o tema pelo
+  app ou pelo comando acima, eles acompanham a nova paleta (o `theme` também
+  recarrega o waybar se estiver rodando).
+
+- Abra um **terminal novo** para ver o fastfetch, o prompt Starship e os
+  aliases. Para pular o fastfetch automático naquele shell, use
+  `RICE_NO_FASTFETCH=1` antes de abrir o terminal (ou exporte no seu
+  `~/.bashrc`).
+
+## Terminal, shell e alternativas
+
+- **`~/.config/rice/shell.sh`** — carregado pelo bloco `# >>> rice: shell >>>`
+  no `~/.bashrc`; reúne histórico, cores, aliases (`ls`/`ll`/`la`/`lt` com
+  `eza`, `cat` com `bat`, atalhos do rice), `zoxide`, `fzf` (cores geradas pelo
+  matugen em `~/.config/rice/fzf.sh` + `fd` como busca padrão), prompt
+  Starship (`~/.config/starship.toml` gerado pelo matugen) e o fastfetch
+  automático ao abrir um terminal (uma vez por sessão).
+- **`~/.config/fastfetch/config.jsonc`** — logo Arch estilizado, separador,
+  informações do sistema e paleta de cores Material You; gerado a partir de
+  `config/matugen/templates/fastfetch.jsonc`.
+- **`~/.config/btop/btop.conf` + `~/.config/btop/themes/rice.theme`** — layout
+  com CPU/RAM/rede/processos e tema sincronizado com o wallpaper (também abre
+  ao clicar no bloco de CPU/RAM da barra).
+- **`~/.config/kitty/kitty.conf`** — fonte JetBrainsMono Nerd Font, padding,
+  cursor beam, abas powerline na parte inferior, transparência e tema em
+  `~/.config/kitty/rice-theme.conf`.
+- **`~/.config/waybar/` e `~/.config/wofi/`** — alternativas opcionais e
+  tematizadas. A barra e o launcher **padrão** são os do Quickshell; não rode
+  waybar junto com a barra do Quickshell (elas se sobrepõem). Para testar:
+
+  ```bash
+  # waybar no lugar da barra do Quickshell (depois volte com: qs -c rice -d)
+  pkill -x qs; waybar &
+
+  # wofi como launcher avulso (o SUPER + R continua abrindo o do Quickshell)
+  wofi --show drun
+  ```
+
+  Se quiser adotar o waybar permanentemente, troque `qs -c rice -d` por
+  `waybar` em `~/.config/hypr/config/autostart.lua` (e reinicie a sessão ou
+  rode `hyprctl reload`). Para usar o wofi no atalho, aponte `launcher` em
+  `~/.config/hypr/config/programs.lua` para `wofi --show drun`.
 
 ## Atalhos padrão
 
@@ -296,8 +358,16 @@ rice/
 │   │   ├── Theme.js              paleta gerada pelo matugen
 │   │   └── Utils.js
 │   ├── matugen/                  config.toml + templates (Hyprland, Quickshell,
-│   │                             kitty, hyprlock, GTK, qt6ct)
+│   │                             kitty, waybar, wofi, btop, fastfetch, Starship,
+│   │                             fzf, hyprlock, GTK, qt6ct)
 │   ├── kitty/                    kitty.conf + rice-theme.conf (gerado)
+│   ├── fastfetch/                config.jsonc (gerado pelo matugen)
+│   ├── btop/                     btop.conf + themes/rice.theme (gerado)
+│   ├── waybar/                   config.jsonc + style.css (gerado)
+│   ├── wofi/                     config + style.css (gerado)
+│   ├── rice/                     shell.sh (bash: fastfetch, Starship, aliases…) +
+│   │                             fzf.sh (gerado)
+│   ├── starship.toml             prompt Starship (gerado pelo matugen)
 │   ├── gtk-3.0/, gtk-4.0/        settings.ini + gtk.css (gerado)
 │   └── qt6ct/                    qt6ct.conf + colors/rice.conf (gerado)
 ├── local/bin/rice/               scripts instalados em ~/.local/bin/rice/
@@ -331,6 +401,11 @@ o instalador troca pelo seu `$HOME` real no momento da instalação.
 | Templates do matugen (cores de apps) | `~/.config/matugen/templates/` e `config.toml` |
 | Pastas de wallpapers monitoradas | página Wallpaper → **Pastas** (`~/.config/rice/wallpaper-folders.conf`) |
 | Tema do kitty | `~/.config/kitty/kitty.conf` + `rice-theme.conf` (gerado) |
+| Prompt, aliases, fastfetch automático, zoxide e fzf | `~/.config/rice/shell.sh` e `~/.config/starship.toml` |
+| Cores/itens do fastfetch | `~/.config/matugen/templates/fastfetch.jsonc` → `~/.config/fastfetch/config.jsonc` |
+| btop (layout e tema) | `~/.config/btop/btop.conf` e `~/.config/matugen/templates/btop.theme` |
+| Barra/launcher alternativos | `~/.config/waybar/config.jsonc`, `~/.config/wofi/config` (+ estilos gerados) |
+| Regras de blur dos painéis do Quickshell | `~/.config/hypr/config/rules.lua` |
 
 ### Script `rice/theme`
 
@@ -356,7 +431,9 @@ symlink `~/.config/rice/current-wallpaper` (usado pelo hyprpaper e hyprlock).
 - **Arch Linux** (o instalador usa `pacman`; em outras distros instale os
   equivalentes e use `--no-deps`).
 - **Hyprland 0.57+** com suporte a configuração em Lua (`~/.config/hypr/hyprland.lua`).
-- **Quickshell 0.3+**, **matugen 4.2+**, `kitty`, `curl`, `lua`/`luac`, `python3`.
+- **Quickshell 0.3+**, **matugen 4.2+**, `kitty`, `fastfetch`, `btop`,
+  `starship`, `eza`, `zoxide`, `bat`, `fzf`, `fd`, `curl`, `lua`/`luac`,
+  `python3`. `waybar` e `wofi` são opcionais (alternativas já tematizadas).
 - Sessão Wayland (greetd/tuigreet, SDDM ou início por TTY com `Hyprland`/`uwsm`).
 - Para compilar os apps: Rust/Cargo e um linker (`gcc`/`clang` — `base-devel`).
   Sem Rust, use `./install.sh --prebuilt`.

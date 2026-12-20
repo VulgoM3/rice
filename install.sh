@@ -86,10 +86,13 @@ Opções:
 
 O que é instalado:
   ~/.config/hypr, ~/.config/quickshell/rice, ~/.config/matugen,
-  ~/.config/kitty, ~/.config/gtk-3.0, ~/.config/gtk-4.0, ~/.config/qt6ct
+  ~/.config/kitty, ~/.config/gtk-3.0, ~/.config/gtk-4.0, ~/.config/qt6ct,
+  ~/.config/fastfetch, ~/.config/btop, ~/.config/starship.toml, ~/.config/rice,
+  ~/.config/waybar e ~/.config/wofi (alternativas opcionais à barra/launcher)
   ~/.local/bin/rice/*  (theme, launcher, clipboard, notifications, powermenu, screenshot)
   ~/.local/bin/rice-settings e ~/.local/bin/rice-wallpaper (+ .desktop e ícones)
   ~/Pictures/wallpaper.png (somente se ainda não existir)
+  bloco "rice: shell" no ~/.bashrc (fastfetch, Starship, aliases, zoxide, fzf)
   tema inicial gerado com matugen (modo dark, esquema scheme-vibrant)
 
 Instalação direta do GitHub:
@@ -119,8 +122,12 @@ PACMAN_PKGS=(
     xdg-desktop-portal-hyprland xdg-desktop-portal-gtk uwsm
     # Shell e tema
     quickshell matugen
+    # Terminal e shell
+    kitty fastfetch btop starship eza zoxide bat fzf fd
+    # Alternativa de barra/launcher (a padrão é o Quickshell)
+    waybar wofi
     # Apps e visual
-    kitty dolphin qt6ct
+    dolphin qt6ct
     materia-gtk-theme papirus-icon-theme vimix-cursors
     inter-font ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols
     # Utilitários do rice
@@ -193,7 +200,14 @@ backup_current_configs() {
         .config/gtk-3.0
         .config/gtk-4.0
         .config/qt6ct
+        .config/fastfetch
+        .config/btop
+        .config/waybar
+        .config/wofi
+        .config/starship.toml
         .config/rice
+        .bashrc
+        .zshrc
         .local/bin/rice
         .local/bin/rice-settings
         .local/bin/rice-wallpaper
@@ -248,12 +262,16 @@ install_configs() {
     log "Instalando configurações em $TARGET_HOME/.config..."
     local dir
     mkdir -p "$TARGET_HOME/.config"
-    for dir in hypr quickshell/rice matugen kitty gtk-3.0 gtk-4.0 qt6ct; do
+    for dir in hypr quickshell/rice matugen kitty gtk-3.0 gtk-4.0 qt6ct \
+               fastfetch btop waybar wofi rice; do
         mkdir -p "$TARGET_HOME/.config/$dir"
         cp -a "$REPO_DIR/config/$dir/." "$TARGET_HOME/.config/$dir/"
     done
+    if [ -f "$REPO_DIR/config/starship.toml" ]; then
+        install -m644 "$REPO_DIR/config/starship.toml" "$TARGET_HOME/.config/starship.toml"
+    fi
     # Substitui __HOME__ pelo HOME real do usuário apenas nos arquivos instalados
-    for dir in hypr matugen qt6ct; do
+    for dir in hypr matugen qt6ct waybar; do
         subst_home_in_dir "$TARGET_HOME/.config/$dir"
     done
     ok "Configurações instaladas."
@@ -279,6 +297,21 @@ install_scripts() {
             log "PATH atualizado em $rc"
         fi
     done
+
+    # Carrega o shell do rice (fastfetch, Starship, aliases, zoxide, fzf)
+    local bashrc="$TARGET_HOME/.bashrc"
+    if [ -f "$bashrc" ] && ! grep -q '>>> rice: shell >>>' "$bashrc"; then
+        cat >> "$bashrc" <<'EOF'
+
+# >>> rice: shell >>>
+# Prompt Starship, fastfetch, aliases, zoxide e fzf (edite em ~/.config/rice/shell.sh)
+if [ -f "$HOME/.config/rice/shell.sh" ]; then
+    . "$HOME/.config/rice/shell.sh"
+fi
+# <<< rice: shell <<<
+EOF
+        log "Shell do rice (fastfetch, Starship, aliases) adicionado em ~/.bashrc"
+    fi
     ok "Scripts instalados."
 }
 
@@ -393,6 +426,7 @@ finish() {
 
     printf '\n%sInstalação do rice concluída!%s\n\n' "$C_GREEN" "$C_RESET"
     printf '  Configs : %s/.config/{hypr,quickshell/rice,matugen,kitty,gtk-3.0,gtk-4.0,qt6ct}\n' "$TARGET_HOME"
+    printf '            %s/.config/{fastfetch,btop,waybar,wofi,rice} + starship.toml\n' "$TARGET_HOME"
     printf '  Scripts : %s/.local/bin/rice/  (theme, launcher, clipboard, notifications, powermenu, screenshot)\n' "$TARGET_HOME"
     printf '  Apps    : %s/.local/bin/rice-settings e %s/.local/bin/rice-wallpaper\n' "$TARGET_HOME" "$TARGET_HOME"
     if [ -n "$BACKUP_FILE" ]; then
@@ -414,8 +448,12 @@ Atalhos principais:
 Próximos passos:
   - Se estiver em uma sessão gráfica agora: saia e entre de novo no Hyprland
     (ou rode: hyprctl reload && qs -c rice ipc call theme reload).
+  - Abra um terminal novo: fastfetch, Starship e aliases (eza/bat/zoxide/fzf)
+    são carregados pelo ~/.bashrc via ~/.config/rice/shell.sh.
   - Ajuste o monitor em ~/.config/hypr/config/monitors.lua se necessário.
   - Teste o tema: ~/.local/bin/rice/theme ~/Pictures/wallpaper.png dark scheme-vibrant
+  - waybar e wofi estão instalados e tematizados como alternativas opcionais;
+    a barra/launcher padrão é o Quickshell (não rode os dois juntos).
 EOF
 }
 

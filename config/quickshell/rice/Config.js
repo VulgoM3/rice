@@ -13,7 +13,7 @@ var iconSize = 15;
 var barHeight = 38;
 var barMargin = 8;              // margem em relação às bordas da tela
 var barRadius = 13;
-var barBackgroundOpacity = 0.94;
+var barBackgroundOpacity = 0.90;
 var barSpacing = 2;
 
 // Módulos visíveis na barra

@@ -115,7 +115,7 @@ PanelWindow {
             width: 390
             height: cardCol.implicitHeight + 28
             radius: 18
-            color: Utils.alpha(Theme.surfaceContainerHigh, 0.98)
+            color: Utils.alpha(Theme.surfaceContainerHigh, 0.90)
             border.width: 1
             border.color: Utils.alpha(Theme.primary, 0.35)
             opacity: root.reveal

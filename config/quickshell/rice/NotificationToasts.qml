@@ -64,8 +64,8 @@ PanelWindow {
                 implicitHeight: toastCol.implicitHeight + 26
                 radius: 14
                 color: urgent
-                    ? Utils.alpha(Theme.errorContainer, 0.97)
-                    : Utils.alpha(Theme.surfaceContainerHigh, 0.97)
+                    ? Utils.alpha(Theme.errorContainer, 0.93)
+                    : Utils.alpha(Theme.surfaceContainerHigh, 0.90)
                 border.width: 1
                 border.color: urgent
                     ? Utils.alpha(Theme.error, 0.65)
