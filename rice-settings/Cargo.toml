@@ -1,6 +1,6 @@
 [package]
 name = "rice-settings"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Gerenciador de configuração e wallpapers do rice (Hyprland + Quickshell + matugen)"
 license = "MIT"

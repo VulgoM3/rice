@@ -19,6 +19,7 @@ PanelWindow {
     signal launcherRequested()
     signal powerMenuRequested()
     signal notificationsRequested()
+    signal dashboardRequested()
 
     // ----- estado -----
     property var hyprWs: []
@@ -387,7 +388,8 @@ PanelWindow {
                     id: clockMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: root.notificationsRequested()
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.dashboardRequested()
                 }
             }
         }

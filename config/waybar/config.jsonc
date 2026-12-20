@@ -41,8 +41,9 @@
     "clock": {
         "format": "{:%H:%M}",
         "format-alt": "{:%d/%m/%Y}",
-        "tooltip-format": "{:%A, %d de %B de %Y}",
-        "on-click": "__HOME__/.local/bin/rice/notifications"
+        "tooltip-format": "{:%A, %d de %B de %Y}\nClique: mídia e sistema · direito: notificações",
+        "on-click": "__HOME__/.local/bin/rice/dashboard",
+        "on-click-right": "__HOME__/.local/bin/rice/notifications"
     },
 
     "tray": {
@@ -59,7 +60,7 @@
         "tooltip-format-wifi": "{essid} ({signalStrength}%) 󰤨",
         "tooltip-format-ethernet": "{ifname} 󰈀",
         "tooltip-format-disconnected": "Sem rede",
-        "on-click": "nm-connection-editor"
+        "on-click": "sh -c 'command -v nm-connection-editor >/dev/null 2>&1 && exec nm-connection-editor; exec kitty -e nmtui'"
     },
 
     "bluetooth": {
@@ -72,7 +73,7 @@
         "tooltip-format": "{controller_alias}",
         "tooltip-format-connected": "{controller_alias}\n{device_enumerate}",
         "tooltip-format-enumerate-connected": "{device_alias}",
-        "on-click": "blueman-manager"
+        "on-click": "sh -c 'command -v blueman-manager >/dev/null 2>&1 && exec blueman-manager; exec kitty -e bluetoothctl'"
     },
 
     "pulseaudio": {

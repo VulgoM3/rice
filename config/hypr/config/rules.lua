@@ -53,6 +53,7 @@ if T.fx and T.fx.blur then
         "rice-launcher",
         "rice-clipboard",
         "rice-powermenu",
+        "rice-dashboard",
         "rice-notification-center",
         "rice-notification-toasts",
         "rice-osd",

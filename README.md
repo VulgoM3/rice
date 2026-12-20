@@ -9,11 +9,12 @@ Rice completo para **Arch Linux** com **Hyprland 0.57** (configuração em Lua),
 **Quickshell 0.3** e tema dinâmico **Material You** gerado pelo **matugen 4** a
 partir do wallpaper. Inclui dois aplicativos em Rust — **Rice Settings** e
 **Rice Wallpapers** — para trocar tema, wallpaper, barra/Config.js, Hyprland,
-**atalhos de teclado** e **baixar wallpapers da internet** (Wallhaven e Openverse).
+**energia/tela (hypridle)**, **atalhos de teclado** e **baixar wallpapers da
+internet** (Wallhaven e Openverse).
 
 Tudo é instalado por um único script: [`install.sh`](install.sh).
 
-![Início do Rice Settings](assets/screenshots/home.png)
+![Desktop do Rice](imagens/desktop.png)
 
 ## Destaques
 
@@ -26,6 +27,11 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   Bluetooth, volume, CPU/RAM, notificações (toasts + central), launcher fuzzy
   com ícones e dicas de teclado, histórico de clipboard, OSD de volume e menu de
   energia.
+- **Painel do relógio** — clique no relógio (na barra do Quickshell ou do
+  Waybar) abre um painel de vidro com a **mídia em reprodução** (capa, título,
+  artista, play/pause, anterior/próximo e barra de progresso com **seek** via
+  MPRIS) e o **sistema ao vivo**: CPU, RAM (usada/total) e GPU (uso,
+  temperatura e VRAM) com barras e porcentagem, atualizados a cada 2 s.
 - **Terminal e shell** — **fastfetch** personalizado (logo Arch + informações do
   sistema nas cores do tema), prompt **Starship**, aliases modernos (`eza`,
   `bat`, `zoxide`, `fzf`, `fd`), **btop** com tema do matugen e **kitty**
@@ -34,13 +40,17 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
 - **Alternativas waybar/wofi** — configs completas e tematizadas de **waybar**
   (ilhas de vidro, workspaces, janela ativa, relógio, bandeja, rede, Bluetooth,
   volume, CPU/RAM e energia) e **wofi** (busca fuzzy com ícones) para quem
-  preferir trocar a barra/launcher do Quickshell; já instaladas e prontas.
+  preferir trocar a barra/launcher do Quickshell; já instaladas e prontas. A
+  barra do Quickshell detecta o Waybar e se **oculta automaticamente** enquanto
+  ele estiver rodando (e volta quando ele para), então as duas nunca se
+  sobrepõem; o relógio de ambas abre o mesmo painel de mídia/sistema.
 - **Blur dos painéis** — regras `hl.layer_rule()` em `rules.lua` dão efeito de
-  vidro à barra, launcher, clipboard, menu de energia, notificações e OSD do
-  Quickshell (respeitando o perfil de performance: sem blur em `max`).
+  vidro à barra, painel do relógio, launcher, clipboard, menu de energia,
+  notificações e OSD do Quickshell (respeitando o perfil de performance: sem
+  blur em `max`).
 - **Rice Settings** (`rice-settings`) — gerenciador completo: Início, Aparência,
   Wallpaper, **Atalhos**, Barra & Shell, Hyprland (incluindo **resolução dos
-  monitores**) e Sistema.
+  monitores**), **Energia** e Sistema.
 - **Rice Wallpapers** (`rice-wallpaper`) — app dedicado de wallpapers (locais e
   online), abre direto na página Wallpaper.
 - **Wallpapers online** — aba **Baixar da internet**: busca por termo no
@@ -56,6 +66,12 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
   `preferred`, `highres` ou `highrr`). A escolha é gravada em
   `~/.config/hypr/config/monitors.lua` (preservando comentários e outras
   regras), validada com `luac -p` e aplicada na hora com `hyprctl reload`.
+- **Energia e tela (idle)** — página **Energia**: liga/desliga e ajusta os
+  tempos de **reduzir o brilho**, **bloquear a tela** (hyprlock), **apagar a
+  tela** (DPMS) e **suspender**, com presets (**Padrão do rice**, **Economia de
+  energia**, **Só bloquear**). Grava `~/.config/hypr/hypridle.conf` preservando o
+  bloco `general` e listeners personalizados, e ao aplicar reinicia o `hypridle`
+  para reler o arquivo (com status do serviço ao vivo).
 - **Hyprland em Lua** — configuração modular em `~/.config/hypr/config/*.lua`
   (tema, monitores, ambiente, geral, binds, regras, autostart, programas).
 - **Instalador automático** — instala dependências pelo `pacman`, faz backup das
@@ -64,16 +80,43 @@ Tudo é instalado por um único script: [`install.sh`](install.sh).
 
 ## Capturas de tela
 
+Todas as capturas ficam em [`imagens/`](imagens/) (clique para ver em tamanho real).
+
+### Desktop, Quickshell e Waybar
+
+| | |
+|---|---|
+| **Desktop** — wallpaper, barra flutuante do Quickshell e módulos | **Painel do relógio** — mídia (MPRIS) com capa, seek e controles + CPU/RAM/GPU ao vivo |
+| ![Desktop](imagens/desktop.png) | ![Painel do relógio](imagens/dashboard.png) |
+| **Painel do relógio** — mídia pausada | **Painel do relógio** — sem player tocando |
+| ![Painel pausado](imagens/dashboard-pausado.png) | ![Painel sem player](imagens/dashboard-sem-player.png) |
+| **Launcher** — busca fuzzy com ícones e dicas de teclado | **Clipboard** — histórico do `cliphist` com busca e preview |
+| ![Launcher](imagens/launcher.png) | ![Clipboard](imagens/clipboard.png) |
+| **Menu de energia** — bloquear, sair, suspender, reiniciar, desligar | **Central de notificações** — histórico, DND e limpeza |
+| ![Menu de energia](imagens/menu-energia.png) | ![Notificações](imagens/notificacoes.png) |
+| **Toast de notificação** — aparece no canto superior direito | **OSD de volume** — feedback ao ajustar o som |
+| ![Toast](imagens/notificacao-toast.png) | ![OSD de volume](imagens/osd-volume.png) |
+| **Terminal** — kitty com fastfetch e tema do matugen | **btop** — monitor de sistema com o tema do wallpaper |
+| ![Terminal com fastfetch](imagens/terminal-fastfetch.png) | ![btop](imagens/btop.png) |
+| **hyprlock** — tela de bloqueio com blur e data em pt_BR | **Waybar** — barra alternativa com ilhas de vidro |
+| ![hyprlock](imagens/hyprlock.png) | ![Waybar](imagens/waybar.png) |
+| **Waybar + painel do relógio** — o mesmo painel abre pelo relógio da Waybar | **Waybar + wofi** — launcher alternativo tematizado |
+| ![Waybar com painel](imagens/waybar-dashboard.png) | ![Waybar e wofi](imagens/waybar-wofi.png) |
+
+### Rice Settings e Rice Wallpapers
+
 | | |
 |---|---|
 | **Início** — visão geral, paleta e serviços | **Aparência** — modo, esquemas e paleta |
-| ![Início](assets/screenshots/home.png) | ![Aparência](assets/screenshots/appearance.png) |
+| ![Início](imagens/rice-settings-inicio.png) | ![Aparência](imagens/rice-settings-aparencia.png) |
 | **Wallpapers** — aba Meus wallpapers | **Wallpapers online** — busca no Wallhaven |
-| ![Wallpapers](assets/screenshots/wallpapers.png) | ![Wallpapers online](assets/screenshots/wallpapers-online.png) |
+| ![Wallpapers](imagens/rice-settings-wallpaper.png) | ![Wallpapers online](imagens/rice-settings-wallpaper-online.png) |
 | **Atalhos** — edição de `binds.lua` | **Hyprland** — resolução dos monitores, perfis e geometria |
-| ![Atalhos](assets/screenshots/shortcuts.png) | ![Hyprland](assets/screenshots/hyprland.png) |
-| **Barra & Shell** — edição de `Config.js` | |
-| ![Barra & Shell](assets/screenshots/shell.png) | |
+| ![Atalhos](imagens/rice-settings-atalhos.png) | ![Hyprland](imagens/rice-settings-hyprland.png) |
+| **Barra & Shell** — edição de `Config.js` | **Energia** — idle, DPMS, bloqueio e suspensão (hypridle) |
+| ![Barra & Shell](imagens/rice-settings-barra-shell.png) | ![Energia](imagens/rice-settings-energia.png) |
+| **Sistema** — informações do ambiente e diagnóstico | **Rice Wallpapers** — app dedicado de wallpapers |
+| ![Sistema](imagens/rice-settings-sistema.png) | ![Rice Wallpapers](imagens/rice-wallpaper.png) |
 
 ## Instalação
 
@@ -112,16 +155,16 @@ cd rice
    `rice/` e `starship.toml` em `~/.config/`, substituindo o placeholder
    `__HOME__` pelo seu `$HOME` real.
 4. **Scripts** — instala `theme`, `launcher`, `clipboard`, `notifications`,
-   `powermenu` e `screenshot` em `~/.local/bin/rice/`, garante `~/.local/bin` no
-   `PATH` do bash/zsh e adiciona o bloco `# >>> rice: shell >>>` no `~/.bashrc`
-   (carrega `~/.config/rice/shell.sh`: fastfetch, Starship, aliases, zoxide e
-   fzf).
+   `powermenu`, `dashboard` e `screenshot` em `~/.local/bin/rice/`, garante
+   `~/.local/bin` no `PATH` do bash/zsh e adiciona o bloco
+   `# >>> rice: shell >>>` no `~/.bashrc` (carrega `~/.config/rice/shell.sh`:
+   fastfetch, Starship, aliases, zoxide e fzf).
 5. **Wallpaper padrão** — copia `assets/wallpaper.png` para
    `~/Pictures/wallpaper.png` somente se ainda não existir um wallpaper ali.
 6. **Apps Rust** — compila `rice-settings` e `rice-wallpaper` (release) com
    Cargo e instala binários, ícones e arquivos `.desktop`. Se a compilação
    falhar (ou `cargo` não existir), baixa os binários prontos da release
-   `v0.2.0` do GitHub.
+   `v0.3.0` do GitHub e **confere o `SHA256SUMS`** antes de instalar.
 7. **Tema inicial** — roda `~/.local/bin/rice/theme ~/Pictures/wallpaper.png
    dark scheme-vibrant` para gerar a paleta Material You e os temas dos apps.
 8. Se estiver dentro de uma sessão Hyprland, recarrega o compositor e o shell.
@@ -191,20 +234,24 @@ Exemplos:
   cursor beam, abas powerline na parte inferior, transparência e tema em
   `~/.config/kitty/rice-theme.conf`.
 - **`~/.config/waybar/` e `~/.config/wofi/`** — alternativas opcionais e
-  tematizadas. A barra e o launcher **padrão** são os do Quickshell; não rode
-  waybar junto com a barra do Quickshell (elas se sobrepõem). Para testar:
+  tematizadas. A barra e o launcher **padrão** são os do Quickshell; quando o
+  Waybar está rodando, a barra do Quickshell se esconde sozinha (o Quickshell
+  continua ativo para launcher, painéis, notificações e painel do relógio).
+  Para testar:
 
   ```bash
-  # waybar no lugar da barra do Quickshell (depois volte com: qs -c rice -d)
-  pkill -x qs; waybar &
+  # waybar no lugar da barra do Quickshell (a barra do Quickshell se oculta)
+  waybar &
 
   # wofi como launcher avulso (o SUPER + R continua abrindo o do Quickshell)
   wofi --show drun
   ```
 
+  Ao fechar o Waybar (`pkill -x waybar`), a barra do Quickshell volta em ~2 s.
   Se quiser adotar o waybar permanentemente, troque `qs -c rice -d` por
   `waybar` em `~/.config/hypr/config/autostart.lua` (e reinicie a sessão ou
-  rode `hyprctl reload`). Para usar o wofi no atalho, aponte `launcher` em
+  rode `hyprctl reload`), mantendo `qs -c rice -d` para os painéis. Para usar o
+  wofi no atalho, aponte `launcher` em
   `~/.config/hypr/config/programs.lua` para `wofi --show drun`.
 
 ## Atalhos padrão
@@ -239,6 +286,10 @@ Configurados em `~/.config/hypr/config/binds.lua` e editáveis pela página
 | `SUPER + scroll` | Trocar de workspace |
 | `SUPER + arrastar botões` | Mover / redimensionar janela com o mouse |
 | Teclas multimídia | Volume (wpctl), brilho (brightnessctl) e player (playerctl) |
+| Clique no relógio | Painel do relógio (mídia + CPU/RAM/GPU); no Waybar, clique direito abre as notificações |
+
+O script `~/.local/bin/rice/dashboard` abre o painel do relógio por linha de
+comando (IPC `dashboard`: `toggle`/`open`/`close`).
 
 ## Aplicativos em Rust
 
@@ -247,7 +298,7 @@ Os dois binários ficam em `rice-settings/` (código-fonte, crate `rice-settings
 
 ### `rice-settings`
 
-Gerenciador completo com 7 páginas:
+Gerenciador completo com 8 páginas:
 
 - **Início** — wallpaper/tema atuais, paleta Material You e serviços do rice.
 - **Aparência** — modo claro/escuro, 10 esquemas Material You e paleta ao vivo.
@@ -264,19 +315,23 @@ Gerenciador completo com 7 páginas:
   de atualização gravando em `monitors.lua` com reload imediato); perfis de
   performance (`max`, `balanced`, `eye_candy`), geometria (gaps, bordas,
   arredondamento), animações e teclado/mouse em `theme.lua` e `general.lua`.
+- **Energia** — idle e tela (`hypridle.conf`): reduzir brilho, bloquear a tela,
+  apagar a tela (DPMS) e suspender automática, com toggles, sliders de tempo,
+  presets e status do `hypridle`; ao aplicar, reinicia o daemon.
 - **Sistema** — versões, arquivos de configuração e manutenção.
 
 ```bash
 rice-settings                         # página Início
 rice-settings -p shortcuts            # atalhos de teclado
 rice-settings -p hyprland             # monitores/resolução, perfis e geometria
+rice-settings -p power                # energia e tela (hypridle)
 rice-settings -p wallpaper --online   # aba de wallpapers online
 rice-settings --search "cyberpunk"    # busca no Wallhaven
 rice-settings --source openverse --search forest
 rice-settings -p appearance
 ```
 
-Opções: `-p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|system>`,
+Opções: `-p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|power|system>`,
 `--size <LARGURAxALTURA>`, `--folders`, `--online`,
 `--source <wallhaven|openverse>`, `--search <termo>`, `--screenshot <arquivo>`,
 `--screenshot-delay <ms>`, `-V/--version`, `-h/--help`.
@@ -332,8 +387,7 @@ Mais detalhes em [`rice-settings/README.md`](rice-settings/README.md).
 rice/
 ├── install.sh                    instalador completo (deps, backup, configs, apps, tema)
 ├── assets/
-│   ├── wallpaper.png             wallpaper padrão do rice
-│   └── screenshots/              capturas usadas neste README
+│   └── wallpaper.png             wallpaper padrão do rice
 ├── config/                       arquivos instalados em ~/.config/
 │   ├── hypr/
 │   │   ├── hyprland.lua          entrypoint (require("config.*"))
@@ -352,8 +406,8 @@ rice/
 │   │       ├── autostart.lua     programas ao iniciar
 │   │       └── permissions.lua
 │   ├── quickshell/rice/          shell Quickshell (barra, launcher, OSD, etc.)
-│   │   ├── shell.qml, Bar.qml, Launcher.qml, Clipboard.qml, Osd.qml,
-│   │   ├── Notification*.qml, PowerMenu.qml, BarButton.qml
+│   │   ├── shell.qml, Bar.qml, Dashboard.qml, Launcher.qml, Clipboard.qml,
+│   │   ├── Osd.qml, Notification*.qml, PowerMenu.qml, BarButton.qml
 │   │   ├── Config.js             ajustes visuais/comportamento (editável no app)
 │   │   ├── Theme.js              paleta gerada pelo matugen
 │   │   └── Utils.js
@@ -372,8 +426,9 @@ rice/
 │   └── qt6ct/                    qt6ct.conf + colors/rice.conf (gerado)
 ├── local/bin/rice/               scripts instalados em ~/.local/bin/rice/
 │   ├── theme                     matugen + hyprpaper + reload de apps
-│   ├── launcher, clipboard, notifications, powermenu
+│   ├── launcher, clipboard, notifications, powermenu, dashboard
 │   └── screenshot                região (slurp + swappy) ou tela inteira
+├── imagens/                      capturas de tela (desktop, painéis, apps, Waybar, hyprlock)
 ├── rice-settings/                código-fonte Rust (rice-settings + rice-wallpaper)
 │   ├── Cargo.toml, Cargo.lock
 │   ├── install.sh                compila e instala só os apps
@@ -392,10 +447,11 @@ o instalador troca pelo seu `$HOME` real no momento da instalação.
 
 | O que mudar | Onde |
 |---|---|
-| Altura/margens/módulos da barra, launcher, OSD, notificações | `~/.config/quickshell/rice/Config.js` (ou página Barra & Shell) |
+| Altura/margens/módulos da barra, launcher, OSD, notificações, painel do relógio (`dashboardWidth`) | `~/.config/quickshell/rice/Config.js` (ou página Barra & Shell) |
 | Cores e constantes do Hyprland (gaps, bordas, animações) | `~/.config/hypr/config/theme.lua` (ou página Hyprland) |
 | Atalhos de teclado | `~/.config/hypr/config/binds.lua` (ou página Atalhos) |
 | Programas padrão (terminal, file manager, launcher…) | `~/.config/hypr/config/programs.lua` |
+| Tempos de idle, brilho, bloqueio, DPMS e suspensão | página Energia (`~/.config/hypr/hypridle.conf`) |
 | Resolução e taxa de atualização dos monitores | página Hyprland (`~/.config/hypr/config/monitors.lua`) |
 | Regras de janela, monitores, ambiente, autostart | `~/.config/hypr/config/{rules,monitors,env,autostart}.lua` |
 | Templates do matugen (cores de apps) | `~/.config/matugen/templates/` e `config.toml` |

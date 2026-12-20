@@ -17,7 +17,7 @@
 set -Eeuo pipefail
 
 REPO_SLUG="${RICE_REPO:-VulgoM3/rice}"
-RICE_VERSION="${RICE_VERSION:-v0.2.0}"
+RICE_VERSION="${RICE_VERSION:-v0.3.0}"
 RICE_BRANCH="${RICE_BRANCH:-main}"
 
 # ---------------------------------------------------------------------------
@@ -89,7 +89,7 @@ O que é instalado:
   ~/.config/kitty, ~/.config/gtk-3.0, ~/.config/gtk-4.0, ~/.config/qt6ct,
   ~/.config/fastfetch, ~/.config/btop, ~/.config/starship.toml, ~/.config/rice,
   ~/.config/waybar e ~/.config/wofi (alternativas opcionais à barra/launcher)
-  ~/.local/bin/rice/*  (theme, launcher, clipboard, notifications, powermenu, screenshot)
+  ~/.local/bin/rice/*  (theme, launcher, clipboard, notifications, powermenu, dashboard, screenshot)
   ~/.local/bin/rice-settings e ~/.local/bin/rice-wallpaper (+ .desktop e ícones)
   ~/Pictures/wallpaper.png (somente se ainda não existir)
   bloco "rice: shell" no ~/.bashrc (fastfetch, Starship, aliases, zoxide, fzf)
@@ -230,12 +230,24 @@ backup_current_configs() {
     mkdir -p "$backup_dir"
     stamp="$(date +%Y%m%d-%H%M%S)"
     backup="$backup_dir/pre-install-$stamp.tar.gz"
-    if tar --ignore-failed-read -czf "$backup" -C "$TARGET_HOME" "${existing[@]}" 2>/dev/null; then
+    local tar_err="$backup_dir/.tar-$stamp.err"
+    if tar --ignore-failed-read -czf "$backup" -C "$TARGET_HOME" "${existing[@]}" 2>"$tar_err"; then
+        if [ -s "$tar_err" ]; then
+            warn "backup criado com avisos (alguns arquivos podem estar faltando):"
+            sed 's/^/    /' "$tar_err" | head -5 >&2 || true
+        fi
+        rm -f "$tar_err"
         BACKUP_FILE="$backup"
         ok "Backup salvo em $backup"
     else
         rm -f "$backup"
-        warn "não foi possível criar o backup das configurações atuais; continuando mesmo assim."
+        if [ -s "$tar_err" ]; then
+            warn "não foi possível criar o backup completo; continuando mesmo assim:"
+            sed 's/^/    /' "$tar_err" | head -5 >&2 || true
+        else
+            warn "não foi possível criar o backup das configurações atuais; continuando mesmo assim."
+        fi
+        rm -f "$tar_err"
     fi
 }
 
@@ -299,6 +311,7 @@ install_scripts() {
     done
 
     # Carrega o shell do rice (fastfetch, Starship, aliases, zoxide, fzf)
+    # Obs.: shell.sh usa recursos de bash (shopt, starship init bash); zsh recebe só o PATH.
     local bashrc="$TARGET_HOME/.bashrc"
     if [ -f "$bashrc" ] && ! grep -q '>>> rice: shell >>>' "$bashrc"; then
         cat >> "$bashrc" <<'EOF'
@@ -376,6 +389,23 @@ install_app_prebuilt() {
         rm -rf "$tmp"
         die "falha ao baixar os binários de $base — compile com cargo (instale rust + base-devel) ou verifique a release."
     fi
+    if ! curl -fL --retry 3 --connect-timeout 20 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; then
+        rm -rf "$tmp"
+        die "falha ao baixar SHA256SUMS de $base; não é seguro instalar binários sem verificar o checksum."
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        local n_settings n_wallpaper
+        n_settings="$(grep -Ec '  rice-settings$' "$tmp/SHA256SUMS" || true)"
+        n_wallpaper="$(grep -Ec '  rice-wallpaper$' "$tmp/SHA256SUMS" || true)"
+        if [ "$n_settings" -ne 1 ] || [ "$n_wallpaper" -ne 1 ] \
+            || ! grep -E '  (rice-settings|rice-wallpaper)$' "$tmp/SHA256SUMS" > "$tmp/sums.txt" \
+            || ! (cd "$tmp" && sha256sum -c sums.txt >/dev/null 2>&1); then
+            rm -rf "$tmp"
+            die "checksum dos binários não confere com SHA256SUMS da release; instalação abortada."
+        fi
+    else
+        warn "sha256sum não encontrado — checksum dos binários não verificado."
+    fi
     install -Dm755 "$tmp/rice-settings" "$TARGET_HOME/.local/bin/rice-settings"
     install -Dm755 "$tmp/rice-wallpaper" "$TARGET_HOME/.local/bin/rice-wallpaper"
     rm -rf "$tmp"
@@ -427,7 +457,7 @@ finish() {
     printf '\n%sInstalação do rice concluída!%s\n\n' "$C_GREEN" "$C_RESET"
     printf '  Configs : %s/.config/{hypr,quickshell/rice,matugen,kitty,gtk-3.0,gtk-4.0,qt6ct}\n' "$TARGET_HOME"
     printf '            %s/.config/{fastfetch,btop,waybar,wofi,rice} + starship.toml\n' "$TARGET_HOME"
-    printf '  Scripts : %s/.local/bin/rice/  (theme, launcher, clipboard, notifications, powermenu, screenshot)\n' "$TARGET_HOME"
+    printf '  Scripts : %s/.local/bin/rice/  (theme, launcher, clipboard, notifications, powermenu, dashboard, screenshot)\n' "$TARGET_HOME"
     printf '  Apps    : %s/.local/bin/rice-settings e %s/.local/bin/rice-wallpaper\n' "$TARGET_HOME" "$TARGET_HOME"
     if [ -n "$BACKUP_FILE" ]; then
         printf '  Backup  : %s\n' "$BACKUP_FILE"

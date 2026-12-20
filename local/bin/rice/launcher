@@ -3,8 +3,19 @@
 # Se o shell ainda não estiver rodando, inicia-o antes.
 set -euo pipefail
 
-if ! qs -c rice ipc call launcher toggle >/dev/null 2>&1; then
-  qs -c rice -d >/dev/null 2>&1 || true
-  sleep 0.6
-  qs -c rice ipc call launcher toggle >/dev/null 2>&1 || true
+if qs -c rice ipc call launcher toggle >/dev/null 2>&1; then
+  exit 0
 fi
+
+qs -c rice -d >/dev/null 2>&1 || true
+i=0
+while [ "$i" -lt 24 ]; do
+  sleep 0.25
+  if qs -c rice ipc call launcher toggle >/dev/null 2>&1; then
+    exit 0
+  fi
+  i=$((i + 1))
+done
+
+echo "rice: não foi possível abrir (launcher) — Quickshell não respondeu" >&2
+exit 1

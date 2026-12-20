@@ -44,11 +44,15 @@ PanelWindow {
         keyCatcher.focus = false;
     }
 
-    function resolveIcon(n) {
-        var name = (n && n.appIcon) || "";
-        if (!name && n && n.desktopEntry) {
-            var de = DesktopEntries.byId(n.desktopEntry);
-            if (de) name = de.icon || "";
+    function resolveIcon(entry) {
+        var n = entry && entry.notif ? entry.notif : entry;
+        var name = (entry && entry.appIcon) || (n && n.appIcon) || "";
+        if (!name) {
+            var dent = (entry && entry.desktopEntry) || (n && n.desktopEntry) || "";
+            if (dent) {
+                var de = DesktopEntries.byId(dent);
+                if (de) name = de.icon || "";
+            }
         }
         if (!name) return Quickshell.iconPath("dialog-information");
         if (name.charAt(0) === "/") return "file://" + name;
@@ -227,12 +231,13 @@ PanelWindow {
                     delegate: Rectangle {
                         id: histRow
                         required property var modelData
-                        readonly property var n: modelData
-                        // guards: durante reload/limpeza o objeto Notification pode virar null
-                        readonly property string appName: n ? (n.appName || "") : ""
-                        readonly property string summary: n ? (n.summary || "") : ""
-                        readonly property string body: n ? (n.body || "") : ""
-                        readonly property bool urgent: !!n && n.urgency === NotificationUrgency.Critical
+                        readonly property var entry: modelData
+                        readonly property var n: entry && entry.notif ? entry.notif : entry
+                        // usa a cópia salva no histórico; o Notification original pode ter sido invalidado
+                        readonly property string appName: (entry && entry.appName !== undefined) ? entry.appName : (n && n.appName ? n.appName : "")
+                        readonly property string summary: (entry && entry.summary !== undefined) ? entry.summary : (n && n.summary ? n.summary : "")
+                        readonly property string body: (entry && entry.body !== undefined) ? entry.body : (n && n.body ? n.body : "")
+                        readonly property bool urgent: (entry && entry.urgency !== undefined) ? entry.urgency === NotificationUrgency.Critical : (!!n && n.urgency === NotificationUrgency.Critical)
 
                         width: histList.width
                         height: 74
@@ -252,7 +257,7 @@ PanelWindow {
                                 sourceSize.width: 32
                                 sourceSize.height: 32
                                 smooth: true
-                                source: root.resolveIcon(histRow.n)
+                                source: root.resolveIcon(histRow.entry)
                             }
 
                             Column {
@@ -301,7 +306,7 @@ PanelWindow {
                                     id: histCloseMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: { if (root.manager) root.manager.removeFromHistory(histRow.n); }
+                                    onClicked: { if (root.manager) root.manager.removeFromHistory(histRow.entry); }
                                 }
                             }
                         }

@@ -114,6 +114,86 @@ fn run_shell_reload() -> Result<String, String> {
     Err(last)
 }
 
+/// Lista os PIDs atuais do hypridle lendo /proc (sem spawnar processos).
+fn hypridle_pids() -> HashSet<u32> {
+    let mut pids = HashSet::new();
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Ok(pid) = name.to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        let comm = fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
+        if comm.trim() == "hypridle" {
+            pids.insert(pid);
+        }
+    }
+    pids
+}
+
+/// Reinicia o hypridle para reler `hypridle.conf`: encerra a instância atual
+/// (SIGTERM e, se resistir, SIGKILL) e sobe uma nova em sessão própria
+/// (`setsid -f`), confirmando pelo PID novo em /proc.
+fn run_idle_reload() -> Result<String, String> {
+    let has_bin = Command::new("sh")
+        .args(["-c", "command -v hypridle >/dev/null 2>&1"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !has_bin {
+        return Err("hypridle não encontrado no PATH".to_string());
+    }
+    let old = hypridle_pids();
+    if !old.is_empty() {
+        let _ = Command::new("pkill").args(["-TERM", "-x", "hypridle"]).output();
+        for _ in 0..24 {
+            if hypridle_pids().is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        if !hypridle_pids().is_empty() {
+            let _ = Command::new("pkill").args(["-KILL", "-x", "hypridle"]).output();
+            for _ in 0..24 {
+                if hypridle_pids().is_empty() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+        if !hypridle_pids().is_empty() {
+            return Err("não foi possível encerrar o hypridle atual".to_string());
+        }
+    }
+    let started = Command::new("setsid")
+        .args(["-f", "hypridle"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !started {
+        // Fallback: sem setsid disponível, inicia direto (filho destaca-se do app)
+        Command::new("hypridle")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("falha ao iniciar hypridle: {}", e))?;
+    }
+    for _ in 0..48 {
+        let now = hypridle_pids();
+        if now.iter().any(|pid| !old.contains(pid)) {
+            return Ok("hypridle reiniciado".to_string());
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    Err("hypridle não iniciou — verifique ~/.config/hypr/hypridle.conf".to_string())
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Versions {
     pub hyprland: String,
@@ -244,6 +324,7 @@ pub enum BackendCommand {
     },
     ReloadHypr,
     ReloadShell,
+    ReloadIdle,
     OpenPath {
         path: PathBuf,
         dir: bool,
@@ -262,6 +343,10 @@ pub enum BackendEvent {
         detail: String,
     },
     ShellReloaded {
+        ok: bool,
+        detail: String,
+    },
+    IdleReloaded {
         ok: bool,
         detail: String,
     },
@@ -404,6 +489,13 @@ fn handle_command(paths: &Paths, cmd: BackendCommand, tx: &Sender<BackendEvent>)
                 Err(msg) => (false, msg),
             };
             let _ = tx.send(BackendEvent::ShellReloaded { ok, detail });
+        }
+        BackendCommand::ReloadIdle => {
+            let (ok, detail) = match run_idle_reload() {
+                Ok(msg) => (true, msg),
+                Err(msg) => (false, msg),
+            };
+            let _ = tx.send(BackendEvent::IdleReloaded { ok, detail });
         }
         BackendCommand::OpenPath { path, dir } => {
             let result = if dir {
@@ -572,7 +664,16 @@ fn make_thumbnail(path: &Path, cache_file: &Path) -> Result<ThumbImage, String> 
     if let Some(parent) = cache_file.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = rgb.save(cache_file);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = cache_file.with_extension(format!("tmp-{}-{}", std::process::id(), nonce));
+    if rgb.save(&tmp).is_ok() {
+        if fs::rename(&tmp, cache_file).is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
 
     Ok(ThumbImage {
         width: rgb.width() as usize,

@@ -8,7 +8,7 @@ São dois binários no mesmo crate:
 
 | Binário | Função |
 |---|---|
-| `rice-settings` | Gerenciador completo: Início, Aparência, Wallpaper, Atalhos, Barra & Shell, Hyprland e Sistema |
+| `rice-settings` | Gerenciador completo: Início, Aparência, Wallpaper, Atalhos, Barra & Shell, Hyprland, Energia e Sistema |
 | `rice-wallpaper` | App dedicado de wallpapers — abre direto na página Wallpaper (com botão de engrenagem que abre o `rice-settings`) |
 
 A interface é desenhada pelo próprio app (sem GTK/QML): lê a paleta Material You
@@ -66,10 +66,19 @@ Nerd Font do sistema.
   (layout, variante, opções, sensibilidade). Valida antes de gravar; se o Lua
   ficar inválido, recarrega os valores do disco e mostra o erro. Auto-reload do
   Hyprland após ~320 ms + botão **Aplicar agora**.
+- **Energia (`hypridle.conf`)** — página **Energia**: reduzir brilho,
+  bloquear a tela (`loginctl lock-session` → hyprlock), apagar a tela (DPMS via
+  `hyprctl dispatch 'hl.dsp.dpms(...)'`) e suspender (`systemctl suspend`), cada
+  um com toggle e tempo próprio, além de brilho ao reduzir e presets (**Padrão do
+  rice**, **Economia de energia**, **Só bloquear**). O parser/escritor preserva o
+  bloco `general`, diretivas e listeners personalizados; listeners gerenciados
+  desativados ficam comentados com `# rice:desativado`. Ao aplicar, o backend
+  reinicia o `hypridle` (SIGTERM → confirma saída → novo PID) para reler o
+  arquivo, e o status do serviço aparece na página.
 - **Sincronização externa** — alterações feitas por fora em `Config.js`,
-  `theme.lua`, `general.lua`, `monitors.lua`, `binds.lua`, `programs.lua`,
-  `Theme.js` ou `theme.env` são detectadas por mtime (~900 ms) e refletidas na
-  interface aberta.
+  `theme.lua`, `general.lua`, `monitors.lua`, `hypridle.conf`, `binds.lua`,
+  `programs.lua`, `Theme.js` ou `theme.env` são detectadas por mtime (~900 ms)
+  e refletidas na interface aberta.
 - **Sistema** — versões de Hyprland/Quickshell/matugen, status dos serviços,
   atalhos para abrir os arquivos/pastas de configuração, limpeza de cache e
   ações de manutenção.
@@ -81,6 +90,7 @@ Nerd Font do sistema.
 ```bash
 rice-settings                         # gerenciador completo (página Início)
 rice-settings -p shortcuts            # abre direto nos atalhos de teclado
+rice-settings -p power                # energia e tela (hypridle)
 rice-settings -p wallpaper --online   # abre a aba de wallpapers online
 rice-settings --search "cyberpunk"    # busca no Wallhaven e mostra os resultados
 rice-settings -p wallpaper --source openverse --search forest
@@ -100,7 +110,7 @@ entradas em `~/.local/share/applications` com ícones em
 ### Opções de linha de comando
 
 ```
--p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|system>
+-p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|power|system>
                               página inicial
     --size <LARGURAxALTURA>   tamanho inicial da janela (padrão 1140x760 / 1180x780)
     --folders                 abre o gerenciador de pastas de wallpapers
@@ -116,7 +126,7 @@ entradas em `~/.local/share/applications` com ícones em
 ## Compilação e instalação
 
 ```bash
-cd ~/Projetos/rice-settings
+cd ~/Projetos/rice/rice-settings
 cargo build --release
 ./install.sh
 ```
@@ -156,6 +166,7 @@ crate `image`.
 | `~/.config/hypr/config/theme.lua` | Perfil/geometria (editado) |
 | `~/.config/hypr/config/general.lua` | Input: layout/teclado/sensibilidade (editado) |
 | `~/.config/hypr/config/monitors.lua` | Monitores: resolução/taxa de atualização (editado; modo ativo lido via `hyprctl monitors -j`) |
+| `~/.config/hypr/hypridle.conf` | Energia/idle: brilho, bloqueio, DPMS e suspensão (editado pela página Energia; `general` e listeners personalizados preservados) |
 | `~/.config/hypr/config/binds.lua` | Atalhos de teclado (editado pela página Atalhos) |
 | `~/.config/hypr/config/programs.lua` | Programas usados pelos atalhos (lido para descrever ações) |
 | `~/.local/bin/rice/theme` | Aplica wallpaper/modo/esquema (chamado pelo backend) |
@@ -183,8 +194,8 @@ src/
   lib.rs            exporta os módulos
   app.rs            estado do app, CLI, tema/estilos, backend, atalhos, online, screenshot
   theme.rs          estado do tema, leitura de Theme.js e paleta Material
-  config.rs         parse/escrita pontual de Config.js, theme.lua, general.lua, monitors.lua, binds.lua e pastas
-  backend.rs        worker de comandos (tema, reloads, abrir), monitores (hyprctl), miniaturas e scan
+  config.rs         parse/escrita pontual de Config.js, theme.lua, general.lua, monitors.lua, hypridle.conf, binds.lua e pastas
+  backend.rs        worker de comandos (tema, reloads, reinício do hypridle, abrir), monitores (hyprctl), miniaturas e scan
   online.rs         busca/download online (Wallhaven/Openverse via curl), thumbs e workers
   widgets.rs        componentes visuais (cards, segmented, toggles, sliders, inputs…)
   pages/
@@ -196,6 +207,7 @@ src/
     shortcuts.rs    página de atalhos de teclado (binds.lua)
     shell.rs        edição de Config.js
     hyprland.rs     monitores/resolução (monitors.lua), perfis, geometria e teclado/mouse
+    power.rs        energia/idle (hypridle.conf): presets, tempos, brilho e status do serviço
     system.rs       versões, arquivos de configuração e manutenção
   bin/
     rice-settings.rs

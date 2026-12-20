@@ -54,7 +54,14 @@ var notificationTimeout = 5000; // ms (quando o app não define expiração)
 var notificationMaxToasts = 4;
 var notificationHistoryMax = 40;
 
+// ----- Painel do relógio (mídia + CPU/RAM/GPU) -----
+var dashboardWidth = 440;           // largura do painel aberto pelo relógio
+var hideBarWhenWaybarRunning = true; // evita duas barras sobrepostas com o Waybar
+
 // ----- Polling de sistema (rede/bluetooth) e stats -----
+// Script único (bash) que alimenta a barra e o painel do relógio.
+// Saída: NET <eth|wifi|none> · BT <yes/no> <0|1> · STAT <cpu%> <ram%> <usada_kb> <total_kb>
+//        · GPU <flag> <uso%> <vram_usada_b> <vram_total_b> <temp_c> <nome>
 var sysPollScript = `
 while :; do
   st=none
@@ -74,17 +81,57 @@ while :; do
 done
 `;
 
+var barDetectScript = `
+# Avisa o shell quando o Waybar começa/termina (para não sobrepor as duas barras).
+last=""
+while :; do
+  if pgrep -x waybar >/dev/null 2>&1; then cur=waybar; else cur=none; fi
+  if [ "$cur" != "$last" ]; then printf '%s\\n' "$cur"; last="$cur"; fi
+  sleep 2
+done
+`;
+
 var statsScript = `
 read -r _ u n s i w irq sirq st _ < /proc/stat
 pt=$((u+n+s+i+w+irq+sirq+st)); pi=$((i+w))
+gpudir=""; gpuname="GPU"; gpuflow=0
+for d in /sys/class/drm/card*/device; do
+  if [ -r "$d/gpu_busy_percent" ]; then gpudir="$d"; break; fi
+done
+if [ -n "$gpudir" ]; then
+  case "$(cat "$gpudir/vendor" 2>/dev/null)" in
+    0x1002) gpuname="AMD";;
+    0x10de) gpuname="NVIDIA";;
+    0x8086) gpuname="Intel";;
+  esac
+  gpuflow=1
+elif command -v nvidia-smi >/dev/null 2>&1; then
+  gpuname="NVIDIA"; gpuflow=2
+fi
+first=1
 while :; do
-  sleep 2
+  if [ "$first" = 1 ]; then sleep 0.5; first=0; else sleep 2; fi
   read -r _ u n s i w irq sirq st _ < /proc/stat
   t=$((u+n+s+i+w+irq+sirq+st)); idl=$((i+w))
   dt=$((t-pt)); di=$((idl-pi)); cpu=0
   [ "$dt" -gt 0 ] && cpu=$(( (100*(dt-di))/dt ))
-  mem=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "%d", (t>0)?(100*(t-a)/t):0}' /proc/meminfo)
-  printf 'STAT %s %s\\n' "$cpu" "$mem"
+  read -r mem memused memtotal <<<"$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {if (t>0) printf "%d %d %d", (100*(t-a)/t), (t-a), t; else print "0 0 0"}' /proc/meminfo)"
+  printf 'STAT %s %s %s %s\\n' "$cpu" "$mem" "$memused" "$memtotal"
+  gbusy=0; gvru=0; gvrt=0; gtemp=-1
+  if [ "$gpuflow" = 1 ]; then
+    gbusy=$(cat "$gpudir/gpu_busy_percent" 2>/dev/null || echo 0)
+    gvru=$(cat "$gpudir/mem_info_vram_used" 2>/dev/null || echo 0)
+    gvrt=$(cat "$gpudir/mem_info_vram_total" 2>/dev/null || echo 0)
+    for h in "$gpudir"/hwmon/hwmon*/temp1_input; do
+      if [ -r "$h" ]; then gtemp=$(( $(cat "$h" 2>/dev/null || echo 0) / 1000 )); break; fi
+    done
+  elif [ "$gpuflow" = 2 ]; then
+    gbusy=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1)
+    [ -n "$gbusy" ] || gbusy=0
+    gtemp=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1)
+    [ -n "$gtemp" ] || gtemp=-1
+  fi
+  printf 'GPU %s %s %s %s %s %s\\n' "$gpuflow" "$gbusy" "$gvru" "$gvrt" "$gtemp" "$gpuname"
   pt=$t; pi=$idl
 done
 `;

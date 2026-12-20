@@ -16,6 +16,7 @@ pub struct Paths {
     pub theme_lua: PathBuf,
     pub general_lua: PathBuf,
     pub monitors_lua: PathBuf,
+    pub hypridle_conf: PathBuf,
     pub binds_lua: PathBuf,
     pub programs_lua: PathBuf,
     pub colors_lua: PathBuf,
@@ -52,6 +53,7 @@ impl Paths {
             theme_lua: hypr_config_dir.join("theme.lua"),
             general_lua: hypr_config_dir.join("general.lua"),
             monitors_lua: hypr_config_dir.join("monitors.lua"),
+            hypridle_conf: hypr_dir.join("hypridle.conf"),
             binds_lua: hypr_config_dir.join("binds.lua"),
             programs_lua: hypr_config_dir.join("programs.lua"),
             colors_lua: hypr_config_dir.join("colors.lua"),
@@ -89,8 +91,18 @@ pub fn atomic_write(path: &Path, content: &str) -> io::Result<()> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "config".to_string());
-    let tmp = path.with_file_name(format!(".{}.tmp-rice-settings", file_name));
-    fs::write(&tmp, content)?;
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(
+        ".{}.tmp-rice-settings-{}-{}",
+        file_name,
+        std::process::id(),
+        seq
+    ));
+    if let Err(e) = fs::write(&tmp, content) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
     if let Ok(meta) = fs::metadata(path) {
         let _ = fs::set_permissions(&tmp, meta.permissions());
     }
@@ -619,6 +631,502 @@ pub fn set_general_lua(text: &str, vals: &GeneralLuaValues) -> Result<String, St
 
     if found.len() != GENERAL_KEYS.len() {
         return Err("general.lua: bloco input incompleto (kb_layout/kb_variant/kb_options/sensitivity)".to_string());
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// hypridle.conf (Energia: reduzir brilho, bloquear, apagar tela e suspender)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HyprIdleValues {
+    pub dim_enabled: bool,
+    pub dim_timeout: i64,
+    pub dim_brightness: i64,
+    pub lock_enabled: bool,
+    pub lock_timeout: i64,
+    pub dpms_enabled: bool,
+    pub dpms_timeout: i64,
+    pub suspend_enabled: bool,
+    pub suspend_timeout: i64,
+}
+
+/// Valores padrão do rice (também usados como convenção de rices como
+/// HyDE/JaKooLit): reduzir brilho aos 2:30 (desligado), bloquear aos 5 min,
+/// apagar a tela aos 5:30 e suspender aos 30 min (desligado por padrão).
+impl Default for HyprIdleValues {
+    fn default() -> Self {
+        Self {
+            dim_enabled: false,
+            dim_timeout: 150,
+            dim_brightness: 10,
+            lock_enabled: true,
+            lock_timeout: 300,
+            dpms_enabled: true,
+            dpms_timeout: 330,
+            suspend_enabled: false,
+            suspend_timeout: 1800,
+        }
+    }
+}
+
+const DEFAULT_HYPRIDLE_GENERAL: &str = "general {\n    lock_cmd = pidof hyprlock || hyprlock\n    before_sleep_cmd = loginctl lock-session\n    after_sleep_cmd = hyprctl dispatch 'hl.dsp.dpms({action = \"on\"})'\n}\n";
+
+const HYPRIDLE_HEADER: &str = "# hypridle — bloqueio de tela, apagar tela (DPMS), reduzir brilho e suspensão.\n# Gerenciado pelo Rice Settings (página Energia); listeners personalizados são preservados.\n";
+
+const HYPRIDLE_DPMS_OFF: &str = "hyprctl dispatch 'hl.dsp.dpms({action = \"off\"})'";
+const HYPRIDLE_DPMS_ON: &str = "hyprctl dispatch 'hl.dsp.dpms({action = \"on\"})'";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IdleKind {
+    Dim,
+    Lock,
+    Dpms,
+    Suspend,
+    Unknown,
+}
+
+fn braces_delta(line: &str) -> i32 {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut prev_escape = false;
+    for ch in line.chars() {
+        if let Some(q) = quote {
+            if prev_escape {
+                prev_escape = false;
+            } else if ch == '\\' {
+                prev_escape = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            '#' => break,
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth
+}
+
+/// Remove comentário `# ...` fora de aspas (simples ou duplas).
+fn strip_inline_comment(s: &str) -> String {
+    let mut out = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in s.chars() {
+        if let Some(q) = quote {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' && q == '"' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                out.push(ch);
+            }
+            '#' => break,
+            _ => out.push(ch),
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// Separa o texto em blocos de nível superior (`general { ... }`, `listener { ... }`)
+/// e diretivas soltas (`source = ...`), devolvendo (header, texto bruto). Header
+/// `"directive"` identifica linhas fora de blocos. Aceita `{` na linha seguinte.
+fn split_hypridle_blocks(text: &str) -> Vec<(String, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut blocks = Vec::new();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            i += 1;
+            continue;
+        }
+        let stripped = strip_inline_comment(trimmed);
+        if stripped.is_empty() {
+            i += 1;
+            continue;
+        }
+        let header_word = stripped
+            .split(|c: char| c.is_whitespace() || c == '{' || c == '=')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if !stripped.contains('{') {
+            // Pode ser `listener`/`general` com `{` na linha seguinte, ou diretiva solta.
+            let mut j = i + 1;
+            while j < lines.len() {
+                let t = lines[j].trim();
+                if t.is_empty() || t.starts_with('#') {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let next_opens = j < lines.len()
+                && strip_inline_comment(lines[j].trim())
+                    .trim_start()
+                    .starts_with('{');
+            if next_opens && (header_word == "general" || header_word == "listener") {
+                let mut raw = String::new();
+                raw.push_str(line);
+                raw.push('\n');
+                let open_line = lines[j];
+                raw.push_str(open_line);
+                raw.push('\n');
+                let mut depth = braces_delta(&strip_inline_comment(open_line.trim()));
+                i = j + 1;
+                while depth > 0 && i < lines.len() {
+                    raw.push_str(lines[i]);
+                    raw.push('\n');
+                    depth += braces_delta(lines[i]);
+                    i += 1;
+                }
+                blocks.push((header_word, raw));
+                continue;
+            }
+            blocks.push(("directive".to_string(), format!("{}\n", line)));
+            i += 1;
+            continue;
+        }
+        let mut raw = String::new();
+        raw.push_str(line);
+        raw.push('\n');
+        let mut depth = braces_delta(&stripped);
+        i += 1;
+        while depth > 0 && i < lines.len() {
+            raw.push_str(lines[i]);
+            raw.push('\n');
+            depth += braces_delta(lines[i]);
+            i += 1;
+        }
+        if !header_word.is_empty() {
+            blocks.push((header_word, raw));
+        }
+    }
+    blocks
+}
+
+fn strip_idle_comment(line: &str) -> Option<String> {
+    let t = line.trim_start();
+    let rest = t.strip_prefix('#')?;
+    let rest = rest.strip_prefix(' ').unwrap_or(rest);
+    Some(rest.to_string())
+}
+
+fn parse_listener(raw: &str) -> (Option<i64>, String, String) {
+    let mut timeout = None;
+    let mut on_timeout = String::new();
+    let mut on_resume = String::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.starts_with('#') || t.is_empty() || t.ends_with('{') || t == "}" {
+            continue;
+        }
+        let Some((key, val)) = t.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let val = strip_inline_comment(val.trim());
+        match key {
+            "timeout" => timeout = val.parse::<i64>().ok(),
+            "on-timeout" => on_timeout = val,
+            "on-resume" => on_resume = val,
+            _ => {}
+        }
+    }
+    (timeout, on_timeout, on_resume)
+}
+
+fn is_canonical_dpms(cmd: &str) -> bool {
+    let c = cmd.trim().to_lowercase();
+    c.starts_with("hyprctl dispatch")
+        && c.contains("dpms")
+        && (c.contains("off") || c.contains("disable"))
+        && !c.contains(';')
+        && !c.contains("&&")
+        && !c.contains("||")
+}
+
+fn is_canonical_lock(cmd: &str) -> bool {
+    matches!(
+        cmd.trim(),
+        "loginctl lock-session" | "hyprlock" | "pidof hyprlock || hyprlock"
+    )
+}
+
+fn is_canonical_suspend(cmd: &str) -> bool {
+    matches!(
+        cmd.trim(),
+        "systemctl suspend" | "loginctl suspend" | "systemctl suspend-then-hibernate"
+    )
+}
+
+fn dim_brightness_from_cmd(cmd: &str) -> Option<i64> {
+    let c = cmd.trim();
+    let rest = c.strip_prefix("brightnessctl ")?;
+    if rest.contains(';') || rest.contains("&&") || rest.contains("||") {
+        return None;
+    }
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    let set_idx = tokens.iter().position(|t| *t == "set")?;
+    if set_idx > 0 && !tokens[..set_idx].iter().all(|t| *t == "-s") {
+        return None;
+    }
+    if tokens.len() != set_idx + 2 {
+        return None;
+    }
+    let raw = tokens[set_idx + 1].trim_end_matches('%');
+    let value = raw.parse::<i64>().ok()?;
+    if (1..=100).contains(&value) {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+fn classify_listener(on_timeout: &str) -> IdleKind {
+    if is_canonical_dpms(on_timeout) {
+        IdleKind::Dpms
+    } else if is_canonical_suspend(on_timeout) {
+        IdleKind::Suspend
+    } else if is_canonical_lock(on_timeout) {
+        IdleKind::Lock
+    } else if dim_brightness_from_cmd(on_timeout).is_some() {
+        IdleKind::Dim
+    } else {
+        IdleKind::Unknown
+    }
+}
+
+pub fn parse_hypridle(text: &str) -> HyprIdleValues {
+    let mut out = HyprIdleValues::default();
+    // Por padrão, nada está ativo até ser encontrado um bloco ativo; os
+    // timeouts padrão continuam valendo para os campos não presentes.
+    out.dim_enabled = false;
+    out.lock_enabled = false;
+    out.dpms_enabled = false;
+    out.suspend_enabled = false;
+
+    let mut active_text = String::new();
+    let mut disabled_blocks: Vec<String> = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        if line.trim_start().starts_with('#') && line.contains("rice:desativado") {
+            let mut block = String::new();
+            let mut depth = 0i32;
+            let mut started = false;
+            while let Some(&next) = lines.peek() {
+                let Some(inner) = strip_idle_comment(next) else { break };
+                let t = inner.trim();
+                if t.is_empty() && !started {
+                    break;
+                }
+                lines.next();
+                block.push_str(&inner);
+                block.push('\n');
+                if t.contains('{') || started {
+                    started = true;
+                    depth += braces_delta(t);
+                    if depth <= 0 {
+                        break;
+                    }
+                }
+            }
+            disabled_blocks.push(block);
+        } else {
+            active_text.push_str(line);
+            active_text.push('\n');
+        }
+    }
+
+    let apply_block = |out: &mut HyprIdleValues, raw: &str, active: bool| {
+        let (timeout, on_timeout, _on_resume) = parse_listener(raw);
+        match classify_listener(&on_timeout) {
+            IdleKind::Dim => {
+                out.dim_enabled = active;
+                if let Some(t) = timeout {
+                    if t > 0 {
+                        out.dim_timeout = t.clamp(30, 3600);
+                    }
+                }
+                if let Some(b) = dim_brightness_from_cmd(&on_timeout) {
+                    out.dim_brightness = b;
+                }
+            }
+            IdleKind::Lock => {
+                out.lock_enabled = active;
+                if let Some(t) = timeout {
+                    if t > 0 {
+                        out.lock_timeout = t.clamp(30, 3600);
+                    }
+                }
+            }
+            IdleKind::Dpms => {
+                out.dpms_enabled = active;
+                if let Some(t) = timeout {
+                    if t > 0 {
+                        out.dpms_timeout = t.clamp(30, 3600);
+                    }
+                }
+            }
+            IdleKind::Suspend => {
+                out.suspend_enabled = active;
+                if let Some(t) = timeout {
+                    if t > 0 {
+                        out.suspend_timeout = t.clamp(60, 14400);
+                    }
+                }
+            }
+            IdleKind::Unknown => {}
+        }
+    };
+
+    for (header, raw) in split_hypridle_blocks(&active_text) {
+        if header == "listener" {
+            apply_block(&mut out, &raw, true);
+        }
+    }
+    for raw in &disabled_blocks {
+        apply_block(&mut out, raw, false);
+    }
+    out
+}
+
+fn managed_listeners(vals: &HyprIdleValues) -> Result<Vec<(IdleKind, String, bool)>, String> {
+    let checks = [
+        ("reduzir brilho", vals.dim_timeout, 30, 3600),
+        ("bloquear a tela", vals.lock_timeout, 30, 3600),
+        ("apagar a tela", vals.dpms_timeout, 30, 3600),
+        ("suspender", vals.suspend_timeout, 60, 14400),
+    ];
+    for (label, timeout, min, max) in checks {
+        if timeout < min || timeout > max {
+            return Err(format!(
+                "tempo inválido para {} (use entre {} s e {} s)",
+                label, min, max
+            ));
+        }
+    }
+    if vals.dim_brightness < 1 || vals.dim_brightness > 100 {
+        return Err("brilho ao reduzir deve ficar entre 1% e 100%".to_string());
+    }
+    let brightness = vals.dim_brightness;
+    Ok(vec![
+        (
+            IdleKind::Dim,
+            format!(
+                "listener {{\n    timeout = {}\n    on-timeout = brightnessctl -s set {}%\n    on-resume = brightnessctl -r\n}}\n",
+                vals.dim_timeout, brightness
+            ),
+            vals.dim_enabled,
+        ),
+        (
+            IdleKind::Lock,
+            format!(
+                "listener {{\n    timeout = {}\n    on-timeout = loginctl lock-session\n}}\n",
+                vals.lock_timeout
+            ),
+            vals.lock_enabled,
+        ),
+        (
+            IdleKind::Dpms,
+            format!(
+                "listener {{\n    timeout = {}\n    on-timeout = {}\n    on-resume = {}\n}}\n",
+                vals.dpms_timeout, HYPRIDLE_DPMS_OFF, HYPRIDLE_DPMS_ON
+            ),
+            vals.dpms_enabled,
+        ),
+        (
+            IdleKind::Suspend,
+            format!(
+                "listener {{\n    timeout = {}\n    on-timeout = systemctl suspend\n}}\n",
+                vals.suspend_timeout
+            ),
+            vals.suspend_enabled,
+        ),
+    ])
+}
+
+fn comment_out_block(block: &str) -> String {
+    let mut out = String::from("# rice:desativado (ative pelo Rice Settings ou descomente o bloco)\n");
+    for line in block.lines() {
+        if line.is_empty() {
+            out.push_str("#\n");
+        } else {
+            out.push_str("# ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Regrava `hypridle.conf` de forma canônica: preserva o bloco `general`,
+/// diretivas soltas e listeners personalizados (desconhecidos), e gera os
+/// listeners gerenciados (ativos ou comentados com `# rice:desativado`).
+pub fn set_hypridle(text: &str, vals: &HyprIdleValues) -> Result<String, String> {
+    let managed = managed_listeners(vals)?;
+    let mut general: Option<String> = None;
+    let mut unknown: Vec<String> = Vec::new();
+
+    if !text.trim().is_empty() {
+        for (header, raw) in split_hypridle_blocks(text) {
+            if header == "general" {
+                if general.is_none() {
+                    general = Some(raw);
+                }
+            } else if header == "listener" {
+                let (_, on_timeout, _) = parse_listener(&raw);
+                if classify_listener(&on_timeout) == IdleKind::Unknown {
+                    unknown.push(raw);
+                }
+            } else if header == "directive" {
+                unknown.push(raw);
+            }
+        }
+    }
+
+    let mut out = String::new();
+    out.push_str(HYPRIDLE_HEADER);
+    match general {
+        Some(g) => {
+            out.push('\n');
+            out.push_str(g.trim_end());
+            out.push('\n');
+        }
+        None => {
+            out.push('\n');
+            out.push_str(DEFAULT_HYPRIDLE_GENERAL);
+        }
+    }
+    for block in unknown {
+        out.push('\n');
+        out.push_str(block.trim_end());
+        out.push('\n');
+    }
+    for (_kind, block, enabled) in managed {
+        out.push('\n');
+        if enabled {
+            out.push_str(block.trim_end());
+            out.push('\n');
+        } else {
+            out.push_str(&comment_out_block(block.trim_end()));
+        }
     }
     Ok(out)
 }
@@ -2191,6 +2699,160 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
         assert!(set_monitor_mode(MONITORS_LUA, "HDMI-A-1", "1920x1080@60\n)", true).is_err());
         assert!(set_monitor_mode(MONITORS_LUA, "", "preferred", true).is_err());
         assert!(set_monitor_mode("", "HDMI-A-1", "preferred", true).is_ok());
+    }
+
+    #[test]
+    fn parses_and_edits_hypridle() {
+        let original = r#"general {
+    lock_cmd = pidof hyprlock || hyprlock
+    before_sleep_cmd = loginctl lock-session
+    after_sleep_cmd = hyprctl dispatch 'hl.dsp.dpms({action = "on"})'
+}
+
+listener {
+    timeout = 300
+    on-timeout = loginctl lock-session
+}
+
+listener {
+    timeout = 330
+    on-timeout = hyprctl dispatch 'hl.dsp.dpms({action = "off"})'
+    on-resume = hyprctl dispatch 'hl.dsp.dpms({action = "on"})'
+}
+
+listener {
+    timeout = 900
+    on-timeout = ~/.config/scripts/meu-script.sh
+}
+"#;
+        let vals = parse_hypridle(original);
+        assert!(vals.lock_enabled && vals.lock_timeout == 300);
+        assert!(vals.dpms_enabled && vals.dpms_timeout == 330);
+        assert!(!vals.dim_enabled);
+        assert!(!vals.suspend_enabled);
+
+        // Ativa tudo, desliga o DPMS e altera tempos; listener personalizado fica.
+        let mut new_vals = vals.clone();
+        new_vals.dim_enabled = true;
+        new_vals.dim_timeout = 120;
+        new_vals.dim_brightness = 15;
+        new_vals.lock_timeout = 420;
+        new_vals.dpms_enabled = false;
+        new_vals.suspend_enabled = true;
+        new_vals.suspend_timeout = 1800;
+        let edited = set_hypridle(original, &new_vals).unwrap();
+        assert!(edited.contains("timeout = 420\n    on-timeout = loginctl lock-session"));
+        assert!(edited.contains("brightnessctl -s set 15%"));
+        assert!(edited.contains("on-timeout = systemctl suspend"));
+        assert!(edited.contains("~/.config/scripts/meu-script.sh"));
+        assert!(edited.contains("# listener {\n#     timeout = 330"));
+        let reparsed = parse_hypridle(&edited);
+        assert_eq!(reparsed, new_vals);
+        // Idempotente
+        assert_eq!(set_hypridle(&edited, &new_vals).unwrap(), edited);
+
+        // Tudo desligado continua tudo desligado após reler.
+        let mut off = new_vals.clone();
+        off.dim_enabled = false;
+        off.lock_enabled = false;
+        off.dpms_enabled = false;
+        off.suspend_enabled = false;
+        let text_off = set_hypridle(&edited, &off).unwrap();
+        assert_eq!(parse_hypridle(&text_off), off);
+        for managed_cmd in [
+            "on-timeout = loginctl lock-session",
+            "on-timeout = hyprctl dispatch 'hl.dsp.dpms",
+            "on-timeout = systemctl suspend",
+            "on-timeout = brightnessctl",
+        ] {
+            assert!(
+                !text_off.lines().any(|l| l.trim_start().starts_with(managed_cmd)),
+                "listener gerenciado ainda ativo: {managed_cmd}"
+            );
+        }
+        assert!(text_off.contains("~/.config/scripts/meu-script.sh"));
+
+        // Arquivo vazio ganha bloco general padrão e valores padrão (tudo desligado ao reler vazio).
+        let empty = parse_hypridle("");
+        assert!(!empty.lock_enabled && !empty.dpms_enabled && !empty.dim_enabled && !empty.suspend_enabled);
+        let fresh = set_hypridle("", &HyprIdleValues::default()).unwrap();
+        assert!(fresh.contains("general {"));
+        assert!(fresh.contains("lock_cmd = pidof hyprlock || hyprlock"));
+        let re_fresh = parse_hypridle(&fresh);
+        assert!(re_fresh.lock_enabled && re_fresh.dpms_enabled);
+        assert!(!re_fresh.dim_enabled && !re_fresh.suspend_enabled);
+
+        // Valores inválidos.
+        let mut bad = new_vals.clone();
+        bad.dim_brightness = 0;
+        assert!(set_hypridle(original, &bad).is_err());
+        let mut bad = new_vals.clone();
+        bad.lock_timeout = 0;
+        assert!(set_hypridle(original, &bad).is_err());
+        let mut bad = new_vals.clone();
+        bad.suspend_timeout = 999_999;
+        assert!(set_hypridle(original, &bad).is_err());
+        let mut bad = new_vals.clone();
+        bad.lock_timeout = 10;
+        assert!(set_hypridle(original, &bad).is_err());
+        let mut bad = new_vals.clone();
+        bad.dim_brightness = 101;
+        assert!(set_hypridle(original, &bad).is_err());
+    }
+
+    #[test]
+    fn hypridle_preserves_custom_listeners_and_directives() {
+        let text = r#"source = ./extra.conf
+
+general
+{
+    lock_cmd = pidof hyprlock || hyprlock
+}
+
+listener {
+    timeout = 300 # 5 min
+    on-timeout = loginctl lock-session # bloquear
+}
+
+listener {
+    timeout = 330
+    on-timeout = hyprctl dispatch 'hl.dsp.dpms({action = "off"})'
+    on-resume = hyprctl dispatch 'hl.dsp.dpms({action = "on"})'
+}
+
+listener {
+    timeout = 120
+    on-timeout = notify-send "aviso #1" && hyprctl dispatch dpms off
+}
+
+listener
+{
+    timeout = 900
+    on-timeout = loginctl lock-session && notify-send "bloqueado"
+}
+
+listener {
+    timeout = 5
+    on-timeout = systemctl suspend
+}
+"#;
+        let vals = parse_hypridle(text);
+        // Listeners personalizados (com dpms/lock-session junto de outros comandos)
+        // não são confundidos com os gerenciados.
+        assert!(vals.lock_enabled && vals.lock_timeout == 300);
+        assert!(vals.dpms_enabled && vals.dpms_timeout == 330);
+        assert!(vals.suspend_enabled && vals.suspend_timeout == 60, "timeout mínimo clampado");
+        assert!(!vals.dim_enabled);
+
+        let edited = set_hypridle(text, &vals).unwrap();
+        assert!(edited.contains("source = ./extra.conf"), "diretiva preservada");
+        assert!(edited.contains("notify-send \"aviso #1\" && hyprctl dispatch dpms off"));
+        assert!(edited.contains("listener\n{\n    timeout = 900"), "bloco com chave na linha seguinte preservado");
+        assert!(edited.contains("timeout = 300\n    on-timeout = loginctl lock-session"));
+        assert!(edited.contains("timeout = 60\n    on-timeout = systemctl suspend"));
+        // Reaplicar é idempotente (comentários inline não duplicam os blocos).
+        let again = set_hypridle(&edited, &parse_hypridle(&edited)).unwrap();
+        assert_eq!(again, edited);
     }
 
 }

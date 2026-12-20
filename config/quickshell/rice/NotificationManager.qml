@@ -14,6 +14,7 @@ Item {
     property var history: []
     property int unread: 0
     property bool dnd: false
+    property int nextEntryId: 0
 
     property NotificationServer server: NotificationServer {
         keepOnReload: true
@@ -24,13 +25,29 @@ Item {
         onNotification: (n) => root.add(n)
     }
 
+    // Guarda uma cópia dos textos: o objeto Notification pode ser invalidado
+    // quando o toast expira (n.expire()), mas o histórico deve continuar legível.
+    function snapshot(n) {
+        root.nextEntryId += 1;
+        return {
+            id: root.nextEntryId,
+            notif: n,
+            appName: (n && n.appName) ? ("" + n.appName) : "",
+            summary: (n && n.summary) ? ("" + n.summary) : "",
+            body: (n && n.body) ? ("" + n.body) : "",
+            urgency: n ? n.urgency : 0,
+            appIcon: (n && n.appIcon) ? ("" + n.appIcon) : "",
+            desktopEntry: (n && n.desktopEntry) ? ("" + n.desktopEntry) : ""
+        };
+    }
+
     function add(n) {
         n.tracked = true;
         n.closed.connect(function(reason) {
             root.removeToast(n);
         });
 
-        var h = [n].concat(root.history);
+        var h = [snapshot(n)].concat(root.history);
         if (h.length > Config.notificationHistoryMax)
             h = h.slice(0, Config.notificationHistoryMax);
         root.history = h;
@@ -66,11 +83,21 @@ Item {
         try { n.dismiss(); } catch (e) {}
     }
 
-    function removeFromHistory(n) {
-        removeToast(n);
-        if (root.history.indexOf(n) >= 0)
-            root.history = without(root.history, n);
-        try { n.dismiss(); } catch (e) {}
+    function entryNotif(entry) {
+        return entry && entry.notif ? entry.notif : entry;
+    }
+
+    function removeFromHistory(entry) {
+        var n = entryNotif(entry);
+        if (n) removeToast(n);
+        // modelData do ListView é uma cópia do objeto: remove pelo id estável.
+        if (entry && entry.id !== undefined) {
+            var id = entry.id;
+            root.history = root.history.filter(function(x) { return !x || x.id !== id; });
+        } else if (root.history.indexOf(entry) >= 0) {
+            root.history = without(root.history, entry);
+        }
+        try { if (n) n.dismiss(); } catch (e) {}
     }
 
     function clearHistory() {
@@ -79,7 +106,8 @@ Item {
         root.toasts = [];
         root.unread = 0;
         for (var i = 0; i < h.length; i++) {
-            try { h[i].dismiss(); } catch (e) {}
+            var n = entryNotif(h[i]);
+            try { if (n) n.dismiss(); } catch (e) {}
         }
     }
 

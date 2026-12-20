@@ -3,6 +3,7 @@
 mod appearance;
 mod home;
 mod hyprland;
+mod power;
 mod shell;
 mod shortcuts;
 mod system;
@@ -38,6 +39,7 @@ pub fn draw_page(app: &mut App, ui: &mut Ui) {
                 Page::Shortcuts => shortcuts::draw(app, ui, &p),
                 Page::Shell => shell::draw(app, ui, &p),
                 Page::Hyprland => hyprland::draw(app, ui, &p),
+                Page::Power => power::draw(app, ui, &p),
                 Page::System => system::draw(app, ui, &p),
             }
             ui.add_space(18.0);

@@ -6,9 +6,10 @@ use crate::backend::{
 };
 use crate::config::{
     self, atomic_write, load_wallpaper_folders, mtime, normalize_combo, parse_binds_lua,
-    parse_config_js, parse_general_lua, parse_programs_lua, parse_theme_lua, read_opt,
-    save_wallpaper_folders, set_config_var, set_general_lua, set_theme_lua, validate_lua_syntax,
-    BindEntry, GeneralLuaValues, Paths, Scalar, ThemeLuaValues,
+    parse_config_js, parse_general_lua, parse_hypridle, parse_programs_lua, parse_theme_lua,
+    read_opt, save_wallpaper_folders, set_config_var, set_general_lua, set_hypridle,
+    set_theme_lua, validate_lua_syntax, BindEntry, GeneralLuaValues, HyprIdleValues, Paths, Scalar,
+    ThemeLuaValues,
 };
 use crate::online::{
     DownloadJob, OnlineEvent, OnlineItem, OnlinePool, OnlineSort, OnlineSource, SearchQuery,
@@ -44,17 +45,19 @@ pub enum Page {
     Shortcuts,
     Shell,
     Hyprland,
+    Power,
     System,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 8] = [
         Page::Home,
         Page::Appearance,
         Page::Wallpaper,
         Page::Shortcuts,
         Page::Shell,
         Page::Hyprland,
+        Page::Power,
         Page::System,
     ];
 
@@ -66,6 +69,7 @@ impl Page {
             Page::Shortcuts => "Atalhos",
             Page::Shell => "Barra & Shell",
             Page::Hyprland => "Hyprland",
+            Page::Power => "Energia",
             Page::System => "Sistema",
         }
     }
@@ -78,6 +82,7 @@ impl Page {
             Page::Shortcuts => "Atalhos de teclado",
             Page::Shell => "Barra & Shell",
             Page::Hyprland => "Hyprland",
+            Page::Power => "Energia e tela",
             Page::System => "Sistema",
         }
     }
@@ -92,6 +97,9 @@ impl Page {
             Page::Hyprland => {
                 "Resolução dos monitores, perfil de performance, geometria das janelas e entrada."
             }
+            Page::Power => {
+                "Idle, apagar a tela, bloquear e suspender automaticamente (hypridle.conf)."
+            }
             Page::System => "Versões, arquivos de configuração e ações de manutenção.",
         }
     }
@@ -104,6 +112,7 @@ impl Page {
             Page::Shortcuts => icons::KEYBOARD,
             Page::Shell => icons::SHELL,
             Page::Hyprland => icons::MONITOR,
+            Page::Power => icons::LIGHTNING,
             Page::System => icons::COG,
         }
     }
@@ -116,6 +125,7 @@ impl Page {
             Page::Shortcuts => "shortcuts",
             Page::Shell => "shell",
             Page::Hyprland => "hyprland",
+            Page::Power => "power",
             Page::System => "system",
         }
     }
@@ -247,7 +257,7 @@ fn print_help(bin: &str, mode: AppMode) {
 Uso: {bin} [opções]
 
 Opções:
-  -p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|system>
+  -p, --page <home|appearance|wallpaper|shortcuts|shell|hyprland|power|system>
                                 {page_hint}
       --size <LARGURAxALTURA>   tamanho inicial da janela
       --folders                 abre o gerenciador de pastas de wallpapers
@@ -590,6 +600,8 @@ pub struct App {
 
     // --- shell (Config.js) ---
     pub shell: HashMap<String, Scalar>,
+    /// Valores de Config.js como estavam ao carregar: só chaves diferentes são gravadas.
+    shell_base: HashMap<String, Scalar>,
     shell_rec: Option<SystemTime>,
     shell_dirty: bool,
     shell_edit_at: Instant,
@@ -612,6 +624,18 @@ pub struct App {
     hypr_success_msg: Option<String>,
     pub hypr_reloading: bool,
     pub hypr_saved_at: Option<Instant>,
+
+    // --- energia (hypridle.conf) ---
+    pub idle: HyprIdleValues,
+    idle_rec: Option<SystemTime>,
+    idle_dirty: bool,
+    idle_edit_at: Instant,
+    pub auto_reload_idle: bool,
+    idle_apply_at: Option<Instant>,
+    idle_manual_pending: bool,
+    idle_success_msg: Option<String>,
+    pub idle_reloading: bool,
+    pub idle_saved_at: Option<Instant>,
 
     // --- monitores (monitors.lua + hyprctl) ---
     pub monitors: Vec<backend::LiveMonitor>,
@@ -681,6 +705,7 @@ impl App {
 
         let theme_lua = parse_theme_lua(&read_opt(&paths.theme_lua).unwrap_or_default());
         let general_lua = parse_general_lua(&read_opt(&paths.general_lua).unwrap_or_default());
+        let idle = parse_hypridle(&read_opt(&paths.hypridle_conf).unwrap_or_default());
         let monitor_rules =
             config::parse_monitors_lua(&read_opt(&paths.monitors_lua).unwrap_or_default());
         let (monitors, monitors_error) = match backend::scan_monitors() {
@@ -688,6 +713,7 @@ impl App {
             Err(e) => (Vec::new(), Some(e)),
         };
         let shell = parse_config_js(&read_opt(&paths.config_js).unwrap_or_default());
+        let shell_base = shell.clone();
         let folders = load_wallpaper_folders(&paths.folders_file, &paths.home);
         let programs = parse_programs_lua(&read_opt(&paths.programs_lua).unwrap_or_default());
         let binds = parse_binds_lua(&read_opt(&paths.binds_lua).unwrap_or_default(), &programs);
@@ -706,9 +732,11 @@ impl App {
             shell_rec: mtime(&paths.config_js),
             theme_lua_rec: mtime(&paths.theme_lua),
             general_lua_rec: mtime(&paths.general_lua),
+            idle_rec: mtime(&paths.hypridle_conf),
             backend: Backend::new(&paths),
             thumb_pool: ThumbPool::new(2),
             shell,
+            shell_base,
             shell_dirty: false,
             shell_edit_at: now,
             auto_reload_shell: true,
@@ -726,6 +754,15 @@ impl App {
             hypr_success_msg: None,
             hypr_reloading: false,
             hypr_saved_at: None,
+            idle,
+            idle_dirty: false,
+            idle_edit_at: now,
+            auto_reload_idle: true,
+            idle_apply_at: None,
+            idle_manual_pending: false,
+            idle_success_msg: None,
+            idle_reloading: false,
+            idle_saved_at: None,
             monitors,
             monitors_error,
             monitor_rules,
@@ -875,16 +912,21 @@ impl App {
         self.mark_shell_edit();
     }
 
-    fn commit_shell(&mut self) {
+    fn commit_shell(&mut self) -> bool {
         let Some(text) = read_opt(&self.paths.config_js) else {
             self.shell_dirty = false;
             self.error("Config.js não encontrado — nada foi salvo");
-            return;
+            return false;
         };
         let existing = parse_config_js(&text);
         let mut out = text;
         let keys: Vec<String> = self.shell.keys().cloned().collect();
         for key in keys {
+            if self.shell.get(&key) == self.shell_base.get(&key) {
+                // Chave não editada nesta sessão: preserva o valor atual do arquivo
+                // (pode ter sido alterado externamente durante o debounce).
+                continue;
+            }
             if !existing.contains_key(&key) {
                 continue;
             }
@@ -896,23 +938,26 @@ impl App {
                 Err(e) => {
                     self.shell_dirty = false;
                     self.error(format!("Erro ao salvar Config.js: {}", e));
-                    return;
+                    return false;
                 }
             }
         }
         match atomic_write(&self.paths.config_js, &out) {
             Ok(()) => {
                 self.shell = parse_config_js(&out);
+                self.shell_base = self.shell.clone();
                 self.shell_rec = mtime(&self.paths.config_js);
                 self.shell_dirty = false;
                 self.shell_saved_at = Some(Instant::now());
                 if self.auto_reload_shell {
                     self.shell_apply_at = Some(Instant::now());
                 }
+                true
             }
             Err(e) => {
                 self.shell_dirty = false;
                 self.error(format!("Falha ao escrever Config.js: {}", e));
+                false
             }
         }
     }
@@ -924,8 +969,9 @@ impl App {
     }
 
     pub fn shell_apply_now(&mut self) {
-        if self.shell_dirty {
-            self.commit_shell();
+        if self.shell_dirty && !self.commit_shell() {
+            self.shell_apply_at = None;
+            return;
         }
         self.shell_apply_at = None;
         self.send_shell_reload(true);
@@ -1033,16 +1079,16 @@ impl App {
         self.general_lua_rec = mtime(&self.paths.general_lua);
     }
 
-    fn commit_hypr(&mut self) {
+    fn commit_hypr(&mut self) -> bool {
         let Some(theme_text) = read_opt(&self.paths.theme_lua) else {
             self.hypr_dirty = false;
             self.error("theme.lua não encontrado — nada foi salvo");
-            return;
+            return false;
         };
         let Some(general_text) = read_opt(&self.paths.general_lua) else {
             self.hypr_dirty = false;
             self.error("general.lua não encontrado — nada foi salvo");
-            return;
+            return false;
         };
         let new_theme = match set_theme_lua(&theme_text, &self.theme_lua) {
             Ok(t) => t,
@@ -1050,7 +1096,7 @@ impl App {
                 self.hypr_dirty = false;
                 self.reload_hypr_from_disk();
                 self.error(format!("Erro em theme.lua: {}", e));
-                return;
+                return false;
             }
         };
         let new_general = match set_general_lua(&general_text, &self.general_lua) {
@@ -1059,20 +1105,20 @@ impl App {
                 self.hypr_dirty = false;
                 self.reload_hypr_from_disk();
                 self.error(format!("Erro em general.lua: {}", e));
-                return;
+                return false;
             }
         };
         if let Err(e) = atomic_write(&self.paths.theme_lua, &new_theme) {
             self.hypr_dirty = false;
             self.reload_hypr_from_disk();
             self.error(format!("Falha ao escrever theme.lua: {}", e));
-            return;
+            return false;
         }
         if let Err(e) = atomic_write(&self.paths.general_lua, &new_general) {
             self.hypr_dirty = false;
             self.reload_hypr_from_disk();
             self.error(format!("Falha ao escrever general.lua: {}", e));
-            return;
+            return false;
         }
         self.theme_lua = parse_theme_lua(&new_theme);
         self.general_lua = parse_general_lua(&new_general);
@@ -1083,6 +1129,7 @@ impl App {
         if self.auto_reload_hypr {
             self.hypr_apply_at = Some(Instant::now());
         }
+        true
     }
 
     pub fn send_hypr_reload(&mut self, manual: bool) {
@@ -1092,8 +1139,9 @@ impl App {
     }
 
     pub fn hypr_apply_now(&mut self) {
-        if self.hypr_dirty {
-            self.commit_hypr();
+        if self.hypr_dirty && !self.commit_hypr() {
+            self.hypr_apply_at = None;
+            return;
         }
         self.hypr_apply_at = None;
         self.hypr_success_msg = None;
@@ -1110,6 +1158,85 @@ impl App {
 
     pub fn hypr_saved_flash(&self) -> bool {
         self.hypr_saved_at
+            .map(|t| t.elapsed() < Duration::from_millis(2600))
+            .unwrap_or(false)
+    }
+
+    // -----------------------------------------------------------------------
+    // Energia (hypridle.conf)
+    // -----------------------------------------------------------------------
+
+    fn reload_idle_from_disk(&mut self) {
+        self.idle = parse_hypridle(&read_opt(&self.paths.hypridle_conf).unwrap_or_default());
+        self.idle_rec = mtime(&self.paths.hypridle_conf);
+    }
+
+    /// Aplica uma alteração nos valores de idle e agenda salvar/recarregar.
+    pub fn update_idle(&mut self, edit: impl FnOnce(&mut HyprIdleValues)) {
+        let mut next = self.idle.clone();
+        edit(&mut next);
+        if next != self.idle {
+            self.idle = next;
+            self.idle_dirty = true;
+            self.idle_edit_at = Instant::now();
+            self.idle_apply_at = None;
+            self.idle_saved_at = None;
+        }
+    }
+
+    fn commit_idle(&mut self) -> bool {
+        let current = read_opt(&self.paths.hypridle_conf).unwrap_or_default();
+        let new_text = match set_hypridle(&current, &self.idle) {
+            Ok(t) => t,
+            Err(e) => {
+                // Mantém os valores editados em memória para o usuário corrigir.
+                self.idle_dirty = false;
+                self.error(format!("Energia: {}", e));
+                return false;
+            }
+        };
+        if let Err(e) = atomic_write(&self.paths.hypridle_conf, &new_text) {
+            self.idle_dirty = false;
+            self.reload_idle_from_disk();
+            self.error(format!("Falha ao salvar hypridle.conf: {}", e));
+            return false;
+        }
+        self.idle = parse_hypridle(&new_text);
+        self.idle_rec = mtime(&self.paths.hypridle_conf);
+        self.idle_dirty = false;
+        self.idle_saved_at = Some(Instant::now());
+        if self.auto_reload_idle {
+            self.idle_apply_at = Some(Instant::now());
+        }
+        true
+    }
+
+    pub fn send_idle_reload(&mut self, manual: bool) {
+        self.backend.send(BackendCommand::ReloadIdle);
+        self.idle_reloading = true;
+        self.idle_manual_pending |= manual;
+    }
+
+    pub fn idle_apply_now(&mut self) {
+        if self.idle_dirty && !self.commit_idle() {
+            self.idle_apply_at = None;
+            return;
+        }
+        self.idle_apply_at = None;
+        self.idle_success_msg = None;
+        self.send_idle_reload(true);
+    }
+
+    pub fn idle_dirty(&self) -> bool {
+        self.idle_dirty
+    }
+
+    pub fn idle_waiting_reload(&self) -> bool {
+        self.idle_apply_at.is_some()
+    }
+
+    pub fn idle_saved_flash(&self) -> bool {
+        self.idle_saved_at
             .map(|t| t.elapsed() < Duration::from_millis(2600))
             .unwrap_or(false)
     }
@@ -1151,7 +1278,7 @@ impl App {
     pub fn set_monitor_mode(&mut self, monitor: &str, mode: &str) -> Result<(), String> {
         let text = read_opt(&self.paths.monitors_lua)
             .ok_or_else(|| "monitors.lua não encontrado".to_string())?;
-        let use_generic = self.monitors.len() <= 1;
+        let use_generic = self.monitors.len() == 1 && self.monitors_error.is_none();
         let new_text = config::set_monitor_mode(&text, monitor, mode, use_generic)?;
         validate_lua_syntax(&new_text).map_err(|e| format!("sintaxe Lua inválida: {}", e))?;
         atomic_write(&self.paths.monitors_lua, &new_text)
@@ -1548,7 +1675,12 @@ impl App {
     }
 
     pub fn open_url(&mut self, url: &str) {
+        let url = url.trim();
         if url.is_empty() {
+            return;
+        }
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            self.error("Link inválido: apenas endereços http(s) podem ser abertos");
             return;
         }
         self.backend.send(BackendCommand::OpenPath {
@@ -1714,6 +1846,15 @@ impl App {
                 self.send_hypr_reload(false);
             }
         }
+        if self.idle_dirty && now.duration_since(self.idle_edit_at) >= DEBOUNCE_SAVE {
+            self.commit_idle();
+        }
+        if let Some(t) = self.idle_apply_at {
+            if now.duration_since(t) >= DEBOUNCE_RELOAD_HYPR {
+                self.idle_apply_at = None;
+                self.send_idle_reload(false);
+            }
+        }
 
         if now.duration_since(self.last_poll) >= POLL_INTERVAL {
             self.last_poll = now;
@@ -1753,8 +1894,15 @@ impl App {
                 self.general_lua_rec = mtime(&self.paths.general_lua);
             }
         }
+        if !self.idle_dirty
+            && self.idle_apply_at.is_none()
+            && mtime(&self.paths.hypridle_conf) != self.idle_rec
+        {
+            self.reload_idle_from_disk();
+        }
         if !self.shell_dirty && self.shell_apply_at.is_none() && mtime(&self.paths.config_js) != self.shell_rec {
             self.shell = parse_config_js(&read_opt(&self.paths.config_js).unwrap_or_default());
+            self.shell_base = self.shell.clone();
             self.shell_rec = mtime(&self.paths.config_js);
         }
         if mtime(&self.paths.binds_lua) != self.binds_rec
@@ -1836,6 +1984,21 @@ impl App {
                     self.error(format!("Quickshell: {}", detail));
                 }
                 self.shell_manual_pending = false;
+            }
+            BackendEvent::IdleReloaded { ok, detail } => {
+                self.idle_reloading = false;
+                if ok {
+                    if let Some(msg) = self.idle_success_msg.take() {
+                        self.success(msg);
+                    } else if self.idle_manual_pending {
+                        self.success("Energia aplicada (hypridle reiniciado)");
+                    }
+                } else {
+                    self.idle_success_msg = None;
+                    self.error(format!("hypridle: {}", detail));
+                }
+                self.idle_manual_pending = false;
+                self.services = backend::scan_services();
             }
             BackendEvent::OpenDone { ok, detail } => {
                 if !ok {

@@ -22,7 +22,10 @@ install -Dm644 assets/rice-settings.desktop "$DESKTOP_DIR/rice-settings.desktop"
 install -Dm644 assets/rice-wallpaper.desktop "$DESKTOP_DIR/rice-wallpaper.desktop"
 
 # Ajusta o Exec dos .desktop para o HOME atual (os assets usam __HOME__).
-sed -i "s|__HOME__|$HOME|g" "$DESKTOP_DIR/rice-settings.desktop" "$DESKTOP_DIR/rice-wallpaper.desktop"
+esc_home="${HOME//\\/\\\\}"
+esc_home="${esc_home//&/\\&}"
+esc_home="${esc_home//|/\\|}"
+sed -i "s|__HOME__|$esc_home|g" "$DESKTOP_DIR/rice-settings.desktop" "$DESKTOP_DIR/rice-wallpaper.desktop"
 
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true

@@ -599,7 +599,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, p: &Palette) {
         ui.add(
             Label::new(
                 RichText::new(
-                    "Atalhos: Ctrl+Q fecha a janela · Esc limpa a busca · clique direito em um wallpaper abre o menu de contexto. CLI: rice-settings --page <home|appearance|wallpaper|shell|hyprland|system> · rice-wallpaper abre direto os wallpapers.",
+                    "Atalhos: Ctrl+Q fecha a janela · Esc limpa a busca · clique direito em um wallpaper abre o menu de contexto. CLI: rice-settings --page <home|appearance|wallpaper|shortcuts|shell|hyprland|power|system> · rice-wallpaper abre direto os wallpapers.",
                 )
                 .size(11.0)
                 .color(p.on_surface_variant),
