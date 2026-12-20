@@ -36,12 +36,6 @@ PanelWindow {
     function open() {
         if (opened) return;
         opened = true;
-        refreshApps();
-        searchInput.text = "";
-        root.updateResults();
-        root.reveal = 0;
-        openAnim.restart();
-        focusTimer.restart();
     }
     function close() {
         if (!opened) return;
@@ -103,9 +97,8 @@ PanelWindow {
 
     onOpenedChanged: {
         if (opened) {
-            refreshApps();
             searchInput.text = "";
-            updateResults();
+            refreshApps();
             reveal = 0;
             openAnim.restart();
             focusTimer.restart();
@@ -145,6 +138,12 @@ PanelWindow {
                 list.positionViewAtBeginning();
             }
         }
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.opened
+        onActivated: root.close()
     }
 
     // Fundo escurecido (clique fora fecha)

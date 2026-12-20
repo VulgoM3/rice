@@ -20,8 +20,8 @@ function clamp(v, lo, hi) {
 // Score de busca (0 = não bate). Prioriza prefixo, substring e subsequência.
 function fuzzyScore(query, text) {
     if (!query) return 1;
-    q = query.toLowerCase();
-    t = ("" + text).toLowerCase();
+    var q = query.toLowerCase();
+    var t = ("" + text).toLowerCase();
     var idx = t.indexOf(q);
     if (idx === 0) return 1000 - Math.min(t.length, 200);
     if (idx > 0) return 700 - Math.min(idx, 200);
